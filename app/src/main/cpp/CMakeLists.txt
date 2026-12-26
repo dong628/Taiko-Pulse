@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22)
+project(drums LANGUAGES CXX)
+add_library(drums SHARED drums.cpp)
+target_compile_options(drums PRIVATE -O2)
+target_link_options(drums PRIVATE -Wl,-z,max-page-size=16384)
+target_link_libraries(drums aaudio log)
