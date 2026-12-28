@@ -33,3 +33,9 @@ fun Chart.arrange(mode:Int,small:Boolean=false):Chart {
     }
     return copy(notes=swap(notes),branches=branches?.copy(other=swap(branches.other)))
 }
+
+fun finishMark(scores:List<Results>):String?=when{
+    scores.isEmpty() || scores.any{it.miss!=0 || it.good+it.ok==0}->null
+    scores.all{it.ok==0}->"AP"
+    else->"FC"
+}

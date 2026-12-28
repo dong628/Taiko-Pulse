@@ -4,7 +4,7 @@ data class Tempo(val time:Double,val bpm:Double)
 data class Note @JvmOverloads constructor(val time:Double,val type:Int,val speed:Double,val fever:Boolean,
                 var end:Double=time,val target:Int=0,val fork:Int=-1,val path:Int=0,
                 val tempos:MutableList<Tempo>?=null)
-data class Chart(val name:String,val level:String,val notes:List<Note>,val duration:Double,val branches:Branches?=null)
+data class Chart @JvmOverloads constructor(val name:String,val level:String,val notes:List<Note>,val duration:Double,val branches:Branches?=null,val measures:List<Double> = emptyList())
 data class Song(val title:String,val wave:String,val charts:List<Chart>,val demoMs:Long=0)
 
 object Tja {
@@ -98,6 +98,7 @@ object Tja {
         var roll:Note?=null
         val balloons=(f[listOf("BALLOONNOR","BALLOONEXP","BALLOONMAS")[path]]?:f["BALLOON"]).orEmpty().split(',').mapNotNull{it.trim().toIntOrNull()}.iterator()
         val notes=mutableListOf<Note>()
+        val measures=mutableListOf<Double>()
         val pending=mutableListOf<String>()
         fun flush(){
             val count=pending.filterNot{it.startsWith('#')}.sumOf{it.length}.coerceAtLeast(1)
@@ -132,6 +133,7 @@ object Tja {
                 }
                 require(bpm>0 && measure>0 && (time+bpm+measure+scroll).isFinite())
                 val speed=bpm*scroll/240000
+                if(first)measures+=time
                 if(first && bars) notes+=Note(time,-1,speed,fever,fork=fork,path=path)
                 first=false
                 for(c in token){
@@ -170,6 +172,6 @@ object Tja {
         }
         if(pending.isNotEmpty())flush()
         require(pending.all{it.startsWith('#')} && notes.any{it.type>0} && time.isFinite()){"谱面不完整"}
-        return Chart(f["COURSE"]?:"Oni",f["LEVEL"]?:"?",notes,time)
+        return Chart(f["COURSE"]?:"Oni",f["LEVEL"]?:"?",notes,time,measures=measures)
     }
 }

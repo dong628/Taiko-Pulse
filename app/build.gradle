@@ -12,8 +12,8 @@ android {
         applicationId 'dev.taiko.app'
         minSdk 29
         targetSdk 36
-        versionCode 100
-        versionName '1.0.0'
+        versionCode 101
+        versionName '1.1.0-dev'
     }
     buildTypes {
         device {
@@ -27,3 +27,11 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+// Keep the project license in distributed APKs without duplicating its source.
+def licenseAssets = tasks.register('prepareLicenseAssets', Sync) {
+    from(rootProject.file('LICENSE'))
+    into(layout.buildDirectory.dir('generated/taikoLicense'))
+}
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/taikoLicense'))
+tasks.named('preBuild').configure { dependsOn(licenseAssets) }

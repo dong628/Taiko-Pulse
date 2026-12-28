@@ -3,7 +3,6 @@ package dev.taiko.app
 import android.app.*
 import android.content.Intent
 import android.graphics.Color
-import android.media.MediaPlayer
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.*
@@ -30,7 +29,10 @@ class MainActivity:Activity(){
     private var auto=false
     private var selected:Pair<Song,File>?=null
     fun opt(key:String,default:Int=0)=prefs.getInt(key,default)
-    private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
+    private val tablet get()=resources.configuration.smallestScreenWidthDp>=600
+    private val wideGrid get()=tablet && resources.configuration.screenWidthDp>=1080
+    private fun dp(n:Int)=(n*resources.displayMetrics.density*if(tablet)1.2f else 1f).toInt()
+    private fun sp(n:Int)=n*if(tablet)1.16f else 1f
 
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
@@ -42,15 +44,16 @@ class MainActivity:Activity(){
             }
         }
         val root=FrameLayout(this)
-        root.addView(Festival(this,true))
+        root.addView(PulseSky(this))
         val title=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER}
         val logo=ImageView(this).apply{
             setImageResource(R.drawable.festival_logo)
             scaleType=ImageView.ScaleType.FIT_CENTER
-            contentDescription="Taiko"
+            contentDescription=getString(R.string.app_name)
         }
-        title.addView(logo,-1,(resources.displayMetrics.heightPixels*.69f).toInt())
-        logo.arrive(0,0,28,.50f,-9f)
+        title.addView(logo,(resources.displayMetrics.widthPixels*.72f).toInt(),
+            (resources.displayMetrics.heightPixels*.57f).toInt())
+        logo.arrive(0,-60,0,.91f)
         val progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal)
         title.addView(progress,dp(225),dp(10))
         val hint=title.caption("正在扫描曲库",17).apply{letterSpacing=.22f}
@@ -62,7 +65,7 @@ class MainActivity:Activity(){
         fun enter(){
             root.isClickable=false;click(true);pulse.cancel()
             title.animate().scaleX(1.12f).scaleY(1.12f).alpha(0f).setDuration(170)
-                .withEndAction{if(!isFinishing && !isDestroyed)home()}.start()
+                .withEndAction{if(!isFinishing && !isDestroyed)modesPage()}.start()
         }
         setContentView(root)
         fun index(){
@@ -156,7 +159,7 @@ class MainActivity:Activity(){
     }
     private fun LinearLayout.caption(s:String,size:Int,color:Int=Color.WHITE):TextView{
         val label=TextView(context).apply{
-            text=s;textSize=size.toFloat();setTextColor(color);gravity=Gravity.CENTER
+            text=s;textSize=sp(size);setTextColor(color);gravity=Gravity.CENTER
             typeface=android.graphics.Typeface.DEFAULT_BOLD
             maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
         }
@@ -165,7 +168,7 @@ class MainActivity:Activity(){
     }
     private fun LinearLayout.chip(s:String,color:Int=violet,height:Int=42,f:()->Unit):TextView{
         val v=TextView(context).apply{
-            text=s;gravity=Gravity.CENTER;textSize=15f;typeface=android.graphics.Typeface.DEFAULT_BOLD
+            text=s;gravity=Gravity.CENTER;textSize=sp(15);typeface=android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(if(color==Color.WHITE)plum else Color.WHITE)
             background=pill(color,dp(24).toFloat());isClickable=true;pressFeedback()
             isSoundEffectsEnabled=false;setOnClickListener{click(color==coral);f()}
@@ -285,17 +288,10 @@ class MainActivity:Activity(){
             override fun onStartTrackingTouch(s:SeekBar){}
             override fun onStopTrackingTouch(s:SeekBar){}
         })
-        val rateRow=box.strip()
-        val sorted=rates.indices.sortedBy{rates[it]}
-        rateRow.chip("−",plum){rate=sorted[(sorted.indexOf(rate)-1).coerceAtLeast(0)]
-            (rateRow.getChildAt(1) as TextView).text="曲速  ${rates[rate]}%"}
-        val tempo=rateRow.caption("曲速  ${rates[rate]}%",16)
-        tempo.layoutParams=LinearLayout.LayoutParams(0,dp(48),4f)
-        rateRow.chip("+",plum){rate=sorted[(sorted.indexOf(rate)+1).coerceAtMost(sorted.lastIndex)]
-            tempo.text="曲速  ${rates[rate]}%"}
+        val resetRate=box.rateControl(rate){rate=it}
         box.strip().apply{
             chip("重置",plum){
-                rate=0;tempo.text="曲速  100%";uniform=false;normal=100;bpm=180
+                resetRate();uniform=false;normal=100;bpm=180
                 m=0;tiny=false;a=false;assist=false;slider();paint()
             }
             chip("确定",coral){
@@ -325,12 +321,68 @@ class MainActivity:Activity(){
     private fun resetExam(){
         exam=null;examGauge=null;examSongs=emptyList();scores.clear()
     }
-    private fun examDialog(plan:Exam){
-        val lines=plan.songs.mapIndexed{i,s->"${i+1}    ${s.entry.title}  "+s.entry.levels.first{it.course==s.course}}
-        val rules=plan.rules.map{it.display(emptyList())}
-        AlertDialog.Builder(this).setTitle(plan.title+"   ·   魂 ${plan.gauge.red}%")
-            .setMessage((lines+""+rules).joinToString("\n"))
-            .setPositiveButton("开始"){_,_->beginExam(plan)}.setNegativeButton("取消",null).show()
+    private var interlude:Interlude?=null
+    fun examBars()=exam?.let{ExamBars(it,scores)}
+    private fun transition(mark:String?,line:String,title:String,finish:()->Unit){
+        val view=Interlude(this,mark,line,title){
+            interlude=null
+            finish()
+        }
+        interlude=view
+        setContentView(view)
+    }
+    private fun LinearLayout.scrolling():LinearLayout{
+        val scroller=ScrollView(context)
+        addView(scroller,LinearLayout.LayoutParams(-1,0,1f))
+        return LinearLayout(context).apply{orientation=LinearLayout.VERTICAL;scroller.addView(this)}
+    }
+    private var picked:Exam?=null
+    private val amber=0xffffcf62.toInt()
+    private val teal=0xff107f88.toInt()
+    private fun danPage(){
+        resetExam();active=null;selected=null;sheet=null;free=false;loop=null
+        generation++;browsing=true
+        menu.enter()
+        val plans=shelf.scan(false){_,_->}.exams
+        val row=screen(true)
+        val left=row.panel(.32f)
+        left.chip("‹   段位道场",teal,38){modesPage()}
+        val list=left.scrolling()
+        val right=row.panel(.68f).apply{
+            background=pill(0xe1261d4b.toInt(),dp(22).toFloat())
+            setPadding(dp(12),dp(9),dp(12),dp(8))
+        }
+        if(plans.isEmpty()){right.caption("暂无可用段位",21);return}
+        val buttons=mutableListOf<TextView>()
+        fun show(plan:Exam){
+            picked=plan
+            buttons.forEachIndexed{i,v->v.background=pill(if(plans[i]==plan)teal else plum,dp(18).toFloat())}
+            right.removeAllViews()
+            right.caption(plan.title,24,amber)
+            val body=right.scrolling()
+            plan.songs.forEachIndexed{i,s->
+                val line=body.strip()
+                val title=line.caption("0${i+1}    "+if(s.hidden)"？？？" else s.entry.title,16)
+                title.gravity=Gravity.CENTER_VERTICAL
+                title.layoutParams=LinearLayout.LayoutParams(0,dp(36),1f)
+                val level=line.caption(s.entry.levels.first{it.course==s.course}.toString(),14)
+                level.background=pill(courseColor(s.course),dp(13).toFloat())
+                level.layoutParams=LinearLayout.LayoutParams(dp(55),dp(27)).apply{gravity=Gravity.CENTER_VERTICAL}
+            }
+            body.caption("魂 ≥ ${plan.gauge.red}%     金 ${plan.gauge.gold}%",15,amber)
+            plan.rules.forEach{body.caption(it.display(emptyList()),15)}
+            right.chip("开始挑战",coral){beginExam(plan)}
+            body.arrive(dx=18,dy=0)
+        }
+        plans.forEach{plan->
+            val key=plan.recordKey
+            val medal=listOf("","合格","金合格")[opt(key)]
+            val mark=listOf("","FC","AP")[opt(key+".mark")]
+            buttons+=list.chip(listOf(plan.title,medal,mark).filter{it.isNotEmpty()}.joinToString("  "),plum,41){show(plan)}
+        }
+        val initial=plans.firstOrNull{it==picked}?:plans.first()
+        show(initial)
+        list.post{(list.parent as ScrollView).scrollTo(0,buttons[plans.indexOf(initial)].top)}
     }
     private fun beginExam(plan:Exam){
         resetExam()
@@ -344,7 +396,7 @@ class MainActivity:Activity(){
             exam=plan
             rateIndex=0;small=false;auto=false;loop=null;mode=0
             nextExam()
-        }catch(e:Exception){resetExam();toast(e.message?:"段位读取失败");home()}
+        }catch(e:Exception){resetExam();toast(e.message?:"段位读取失败");danPage()}
     }
     private fun nextExam(){
         val (e,pair,chart)=examSongs[scores.size]
@@ -353,25 +405,44 @@ class MainActivity:Activity(){
     }
     private fun examResult(plan:Exam,r:Results){
         scores+=r
-        val complete=scores.size==plan.songs.size
-        val status=when{
-            !complete->"${scores.size} / ${plan.songs.size}"
-            plan.pass(scores,true)->"金合格"
-            plan.pass(scores,false)->"合格"
-            else->"未达标"
+        if(scores.size<plan.songs.size){
+            val next=plan.songs[scores.size]
+            transition(null,"${plan.title}   ·   NEXT   ${scores.size+1} / ${plan.songs.size}",
+                if(next.hidden)"？？？" else next.entry.title){nextExam()}
+            return
         }
-        val row=screen()
-        val left=row.panel(.39f)
-        left.caption(plan.title,26)
-        left.addView(Crest(this,plan.index),LinearLayout.LayoutParams(-1,0,1f))
-        left.caption(status,24)
-        left.chip("返回曲库",plum){home()}
-        val right=row.panel(.61f)
-        right.caption("魂 ${r.soul}%   /   ${plan.gauge.red}%",19)
-        plan.rules.forEach{right.caption(it.display(scores),15)}
-        right.addView(View(this),LinearLayout.LayoutParams(-1,0,1f))
-        right.caption(if(complete)"总分  ${scores.sumOf{it.score}}" else plan.songs[scores.size].entry.title,18)
-        right.chip(if(complete)"再挑战" else "下一曲",coral){if(complete)beginExam(plan) else nextExam()}
+        val tier=when{plan.pass(scores,true)->2;plan.pass(scores,false)->1;else->0}
+        val mark=finishMark(scores)
+        val key=plan.recordKey
+        setOpt(key,maxOf(tier,opt(key)))
+        if(mark!=null)setOpt(key+".mark",maxOf(opt(key+".mark"),if(mark=="AP")2 else 1))
+        if(mark!=null)transition(mark,plan.title,if(mark=="AP")"全曲全良" else "全曲全连"){danReport(plan,tier)}
+        else danReport(plan,tier)
+    }
+    private fun danReport(plan:Exam,tier:Int){
+        val row=screen(true)
+        val left=row.panel(.34f)
+        left.caption(plan.title,24)
+        val seal=Crest(this,when(tier){2->43;1->347;else->245},listOf("未","合","金")[tier])
+        left.addView(seal,LinearLayout.LayoutParams(-1,0,1f))
+        seal.arrive(120,0,0,.35f,-28f)
+        left.caption(listOf("不合格","合格","金合格")[tier]+(finishMark(scores)?.let{"   $it"}?:""),23,if(tier==2)amber else Color.WHITE)
+        left.chip("返回道场",teal){danPage()}
+        val right=row.panel(.66f)
+        right.caption("总分   ${scores.sumOf{it.score}}",22,amber)
+        val body=right.scrolling()
+        scores.forEachIndexed{i,s->
+            body.caption("${plan.songs[i].entry.title}     ${s.score}",16)
+            body.caption("良 ${s.good}     可 ${s.ok}     不可 ${s.miss}     连打 ${s.bonus}",13,0xffc1bcef.toInt())
+        }
+        fun grade(red:Boolean,gold:Boolean,text:String){
+            body.caption((if(gold)"金   " else if(red)"合   " else "×   ")+text,15,
+                if(gold)amber else if(red)0xff70efd8.toInt() else 0xffff809a.toInt())
+        }
+        val soul=scores.last().soul
+        grade(soul>=plan.gauge.red,soul>=plan.gauge.gold,"魂 $soul%    ≥ ${plan.gauge.red}%    金 ${plan.gauge.gold}%")
+        plan.rules.forEach{grade(it.check(scores,false),it.check(scores,true),it.display(scores))}
+        right.chip("再挑战",coral){beginExam(plan)}
     }
     private var category=""
     private var folder=listOf<String>()
@@ -393,7 +464,7 @@ class MainActivity:Activity(){
         }
         val list=ListView(this).apply{dividerHeight=1}
         val header=root.strip()
-        root.addView(list,-1,dp(190))
+        root.addView(list,-1,dp(if(tablet)310 else 190))
         var actions=listOf<()->Unit>()
         fun rows(items:List<Pair<String,()->Unit>>){
             actions=items.map{it.second}
@@ -430,30 +501,58 @@ class MainActivity:Activity(){
         }
         header.chip("分类",violet,36){groups()}
         header.chip("文件夹",violet,36){drill(emptyList())}
-        header.chip("段位",coral,36){
-            if(lib.exams.isEmpty()){toast("暂无段位");return@chip}
-            rows(lib.exams.map{plan->"${plan.title}    ·    ${plan.songs.size} 曲" to {dialog.dismiss();examDialog(plan)}})
-        }
         header.chip(if(branchOnly)"分支 ✓" else "分支",if(branchOnly)coral else violet,36){
             branchOnly=!branchOnly;dialog.dismiss();refresh()
         }
         groups();dialog.show()
     }
+    var free=false
+        private set
+    private var browsing=false
+    private var selectedCourse:String?=null
+    private var sheet:PracticeSheet?=null
+    private var fromResult=false
+    private var steps:StepView?=null
+
+    private fun modesPage(){
+        generation++;browsing=false
+        val row=screen(true).apply{gravity=Gravity.CENTER}
+        menu.enter()
+        for(i in 0..2){
+            val practice=i==1
+            val card=row.panel(1f)
+            card.layoutParams=(card.layoutParams as LinearLayout.LayoutParams).apply{
+                height=(resources.displayMetrics.heightPixels*.64f).toInt()
+                setMargins(dp(6),0,dp(6),0)
+            }
+            card.gravity=Gravity.CENTER
+            card.background=pill(listOf(coral,violet,teal)[i],dp(32).toFloat())
+            card.addView(if(i==2)Crest(this,168,"段") else ModeArt(this,practice),-1,(resources.displayMetrics.heightPixels*.27f).toInt())
+            card.caption(listOf("通常模式","自由练习","段位道场")[i],23)
+            card.caption(listOf("挑战最佳成绩","选段 · 跟打 · 手序","连续挑战 · 考核")[i],13)
+            card.pressFeedback();card.isSoundEffectsEnabled=false
+            card.setOnClickListener{click(true);free=practice;if(i==2)danPage() else home()}
+            card.arrive(i*75L,0,28,.90f)
+        }
+    }
+
     fun home(force:Boolean=false){
+        browsing=true;sheet=null;fromResult=false
         resetExam()
-        menu.stop()
+        menu.enter()
         selected=null;active=null;inSettings=false;loop=null
         small=opt("mod.small")==1;auto=opt("mod.auto")==1
         mode=opt("mod.mode");rateIndex=opt("mod.rate")
         val token=++generation
         val row=screen(true)
-        val left=row.panel(.38f).apply{
+        val left=row.panel(if(wideGrid).34f else .38f).apply{
             background=pill(0xe1261d4b.toInt(),dp(22).toFloat())
             setPadding(dp(8),dp(6),dp(8),dp(6))
         }
         left.arrive(dx=-35,dy=0)
-        val right=row.panel(.62f)
+        val right=row.panel(if(wideGrid).66f else .62f)
         val nav=right.strip()
+        nav.chip(if(free)"‹  练习" else "‹  通常",if(free)violet else coral,38){modesPage()}
         val picker=nav.chip(categoryTitle(),plum,38){}
         picker.setSingleLine();picker.ellipsize=android.text.TextUtils.TruncateAt.END
         picker.isEnabled=false
@@ -462,18 +561,29 @@ class MainActivity:Activity(){
             favoritesOnly=!favoritesOnly;scrollIndex=0;home()
         }
         favFilter.isSelected=favoritesOnly
-        nav.chip(listOf("曲名","BPM ↓","最新","原顺序")[sortMode],plum,38){
-            sortMode=(sortMode+1)%4;scrollIndex=0;home()
+        nav.chip(listOf("曲名","BPM ↓","分数 ↓","最新","原顺序")[sortMode],plum,38){
+            sortMode=(sortMode+1)%5;scrollIndex=0;home()
         }
         nav.icon("设置",Color.WHITE){menu.stop();generation++;settings()}
         val top=right.strip()
         val field=EditText(this).apply{
             hint="搜索曲目、作者…";setHintTextColor(0xff807593.toInt())
-            setTextColor(plum);setSingleLine();textSize=15f;setText(search)
-            setPadding(dp(14),0,dp(10),0);background=pill(Color.WHITE,dp(24).toFloat())
+            setTextColor(plum);setSingleLine();textSize=sp(15);setText(search)
+            setPadding(dp(14),0,dp(40),0);background=pill(Color.WHITE,dp(24).toFloat())
             imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_DONE or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
         }
-        top.addView(field,LinearLayout.LayoutParams(0,dp(42),3.2f).apply{topMargin=dp(3)})
+        val clear=ImageButton(this).apply{
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            setColorFilter(plum);background=null;contentDescription="清空搜索"
+            visibility=if(search.isBlank())View.GONE else View.VISIBLE
+            isSoundEffectsEnabled=false;pressFeedback()
+            setOnClickListener{click();field.text.clear()}
+        }
+        val searchBox=FrameLayout(this).apply{
+            addView(field,-1,-1)
+            addView(clear,FrameLayout.LayoutParams(dp(40),-1,Gravity.END))
+        }
+        top.addView(searchBox,LinearLayout.LayoutParams(0,dp(42),3.2f).apply{topMargin=dp(3)})
         val difficulty=top.chip(filterTitle(),rank?.let{courseColor(it)}?:if(star!=null)coral else plum){}
         val random=IconButton(this,"随机选曲",Color.WHITE).apply{
             background=pill(violet,dp(22).toFloat());isEnabled=false
@@ -485,7 +595,7 @@ class MainActivity:Activity(){
         val status=right.caption("正在读取曲库…",13)
         val songs=GridView(this).apply{
             isFastScrollEnabled=true
-            numColumns=2;horizontalSpacing=dp(6);verticalSpacing=dp(5)
+            numColumns=if(wideGrid)3 else 2;horizontalSpacing=dp(6);verticalSpacing=dp(5)
             selector=android.graphics.drawable.ColorDrawable(0)
         }
         right.addView(songs,LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(7)})
@@ -494,22 +604,49 @@ class MainActivity:Activity(){
         var filtered=all
         var errors=listOf<String>()
         var previewId=0
+        val records=BestScores(prefs.all)
+        fun level(e:Entry):Difficulty?{
+            val course=rank?:selectedCourse
+            return e.levels.firstOrNull{it.matches(course,star)}
+                ?:if(star!=null)e.levels.firstOrNull{it.matches(rank,star)} else null
+        }
+        fun score(e:Entry)=records.get(recordId(e.file),level(e))
+        fun byScore(items:List<Entry>):List<Entry>{
+            val points=items.associate{it.file to (score(it)?:-1)}
+            return items.sortedByDescending{points[it.file]}
+        }
         val adapter=object:BaseAdapter(){
             override fun getCount()=filtered.size
             override fun getItem(i:Int)=filtered[i]
             override fun getItemId(i:Int)=i.toLong()
             override fun getView(i:Int,recycled:View?,parent:ViewGroup):View{
                 val e=getItem(i)
-                return (recycled as? TextView ?: TextView(this@MainActivity)).apply{
+                val tile=recycled as? FrameLayout ?: FrameLayout(this@MainActivity).apply{
+                    addView(TextView(context),-1,-1)
+                    addView(TextView(context).apply{
+                        gravity=Gravity.END or Gravity.CENTER_VERTICAL
+                        typeface=android.graphics.Typeface.DEFAULT_BOLD;textSize=12f
+                        setSingleLine();includeFontPadding=false
+                    },FrameLayout.LayoutParams(dp(72),dp(21),Gravity.END or Gravity.BOTTOM).apply{bottomMargin=dp(2)})
+                }
+                val focus=level(e)
+                (tile.getChildAt(1) as TextView).apply{
+                    text=score(e)?.let{"%,d".format(it)}?:if(focus!=null)"—" else ""
+                    setTextColor(focus?.let{courseColor(it.course)}?:plum)
+                }
+                tile.apply{
                     layoutParams=AbsListView.LayoutParams(-1,dp(46))
-                    setPadding(dp(10),0,dp(6),0);gravity=Gravity.CENTER_VERTICAL
+                    setPadding(dp(10),0,dp(6),0)
                     val on=e.file.path==remembered
                     background=pill(if(on)0xffffdc69.toInt() else 0xfaffffff.toInt(),dp(18).toFloat())
-                    textSize=13f;setTextColor(plum);typeface=android.graphics.Typeface.DEFAULT_BOLD
+                }
+                (tile.getChildAt(0) as TextView).apply{
+                    gravity=Gravity.CENTER_VERTICAL
+                    textSize=if(wideGrid)14f else sp(13);setTextColor(plum);typeface=android.graphics.Typeface.DEFAULT_BOLD
                     maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
-                    val title=android.text.TextUtils.ellipsize(e.title,paint,(parent.width*.5f-dp(48)).coerceAtLeast(60f),android.text.TextUtils.TruncateAt.END)
+                    val title=android.text.TextUtils.ellipsize(e.title,paint,(parent.width.toFloat()/songs.numColumns-dp(38)).coerceAtLeast(60f),android.text.TextUtils.TruncateAt.END)
                     val fav=favorite(e)
-                    val line=android.text.SpannableStringBuilder((if(fav)"\uFFFC  " else if(e.branched)"⑂  " else if(on)"▶  " else "♪  ")+title+"\n")
+                    val line=android.text.SpannableStringBuilder((if(fav)"\uFFFC  " else if(e.branched)"⑂  " else "")+title+"\n")
                     if(fav){
                         val mark=Mark("已收藏",0xffe47c11.toInt()).apply{setBounds(0,0,dp(14),dp(14))}
                         line.setSpan(android.text.style.ImageSpan(mark),0,1,33)
@@ -517,29 +654,37 @@ class MainActivity:Activity(){
                     val from=line.length
                     e.levels.forEach{d->
                         val start=line.length
-                        line.append(d.toString()+medal(e,d))
+                        line.append(d.toString()+if(d==focus)medal(e,d) else "")
                         val color=when(d.course){
                             "简"->0xff087760.toInt();"普"->0xff1358a4.toInt();"难"->0xff994510.toInt()
                             "鬼"->0xffbe154b.toInt();else->plum
                         }
                         line.setSpan(android.text.style.ForegroundColorSpan(color),start,line.length,33)
+                        if(d==focus)line.setSpan(android.text.style.UnderlineSpan(),start,line.length,33)
                         line.append(" ")
                     }
                     line.setSpan(android.text.style.RelativeSizeSpan(if(e.levels.size>=5).83f else .92f),from,line.length,33)
                     text=line
                 }
+                return tile
             }
         }
         songs.adapter=adapter
         lateinit var refreshList:()->Unit
         fun select(e:Entry?,listen:Boolean){
             val id=++previewId
-            if(entry?.file!=e?.file){menu.stop();loop=null}
+            if(entry?.file!=e?.file){menu.stopPreview();loop=null}
             entry=e;selected=null;songMs=0
             left.removeAllViews()
             if(e==null){
-                menu.stop()
-                left.caption("暂无匹配歌曲",16).layoutParams=LinearLayout.LayoutParams(-1,-1)
+                menu.stopPreview()
+                if(all.isEmpty()){
+                    left.addView(View(this),LinearLayout.LayoutParams(-1,0,1f))
+                    left.caption("曲库为空",21)
+                    left.caption("一同选择 TJA 和对应音频",14,0xffc7c4f5.toInt())
+                    left.strip().chip("导入歌曲",coral){launchPicker()}
+                    left.addView(View(this),LinearLayout.LayoutParams(-1,0,1f))
+                }else left.caption("暂无匹配歌曲",16).layoutParams=LinearLayout.LayoutParams(-1,-1)
                 return
             }
             remembered=e.file.path
@@ -548,15 +693,20 @@ class MainActivity:Activity(){
             title.layoutParams=LinearLayout.LayoutParams(0,dp(41),1f)
             title.setSingleLine();title.ellipsize=android.text.TextUtils.TruncateAt.MARQUEE
             title.isSelected=true;title.marqueeRepeatLimit=-1
-            val saved=favorite(e)
-            val favoriteButton=if(saved)Badge(this).apply{
-                emblem=art.rank("STAR");contentDescription="已收藏";pressFeedback()
-            }else IconButton(this,"收藏",Color.WHITE)
+            val favoriteButton=IconButton(this,"收藏",Color.WHITE)
+            fun updateStar(){
+                favoriteButton.isSelected=favorite(e)
+                val label=if(favoriteButton.isSelected)"已收藏" else "收藏"
+                favoriteButton.contentDescription=label
+                favoriteButton.tooltipText=label
+                favoriteButton.invalidate()
+            }
+            updateStar()
             header.addView(favoriteButton.apply{
                 isSoundEffectsEnabled=false
                 setOnClickListener{
-                    click();setOpt("fav."+e.file.path,if(saved)0 else 1)
-                    if(favoritesOnly)refreshList() else {select(e,false);adapter.notifyDataSetChanged()}
+                    click();setOpt("fav."+e.file.path,if(favorite(e))0 else 1)
+                    if(favoritesOnly)refreshList() else {updateStar();adapter.notifyDataSetChanged()}
                 }
             },dp(42),dp(42))
             left.cover(e)
@@ -581,11 +731,11 @@ class MainActivity:Activity(){
                 flags.text=loop?.let{"${stamp(it.first)} – ${stamp(it.last)}"}?:options.joinToString("  ·  ")
                 controls.removeAllViews()
                 controls.chip("MOD",if(options.size>1 || uniform)violet else plum,44){mods{refresh()}}
-                controls.icon("循环",if(loop==null)plum else violet){loopDialog{refresh()}}
-                val play=controls.chip(if(loop==null)"▶  开始" else "▶  循环",coral,44){
+                if(!free)controls.icon("循环",if(loop==null)plum else violet){loopDialog{refresh()}}
+                val play=controls.chip(if(free)"谱面选段" else if(loop==null)"▶  开始" else "▶  循环",coral,44){
                     chosen?.let{
                         scrollIndex=songs.firstVisiblePosition.coerceAtLeast(0)
-                        start(it)
+                        if(free)openSheet(it) else start(it)
                     }
                 }
                 (play.layoutParams as LinearLayout.LayoutParams).weight=1.55f
@@ -593,6 +743,15 @@ class MainActivity:Activity(){
             }
             fun pick(chart:Chart){
                 chosen=chart
+                val course=chart.difficulty().course
+                if(selectedCourse!=course){
+                    selectedCourse=course
+                    if(sortMode==2 && rank==null){
+                        filtered=byScore(filtered)
+                        songs.setSelection(0)
+                    }
+                    adapter.notifyDataSetChanged()
+                }
                 val record=key(chart)
                 val previous=record.replaceFirst("ac16.","record.")
                 best.text=when{
@@ -637,20 +796,20 @@ class MainActivity:Activity(){
                         val charts=pair.first.charts.sortedBy{courses.indexOf(it.difficulty().course)}
                         val last=prefs.getString("last."+e.file.path,null)
                         val matches=charts.filter{it.difficulty().matches(rank,star)}.ifEmpty{charts}
-                        for(chart in charts){
+                        for(chart in matches){
                             val d=chart.difficulty()
                             val medal=medal(e,d)
                             levels.chip("$d"+if(medal.isEmpty())"" else "\n$medal",courseColor(d.course),46){
                                 prefs.edit().putString("last."+e.file.path,key(chart)).apply()
-                                pick(chart);levels.getChildAt(charts.indexOf(chart))?.pop()
+                                pick(chart);levels.getChildAt(matches.indexOf(chart))?.pop()
                             }.apply{
-                                tag=chart;textSize=if(medal.isEmpty())15f else 13f
+                                tag=chart;textSize=sp(if(medal.isEmpty())15 else 13)
                                 contentDescription=d.course+text.toString()
                                 arrive((levels.childCount-1)*24L,0,10,.88f)
                             }
                         }
                         pick(matches.firstOrNull{key(it)==last}?:matches.first())
-                        if(listen && hasWindowFocus())menu.demo(pair.second,pair.first.demoMs)
+                        if(listen && hasWindowFocus() && game==null)menu.demo(pair.second,pair.first.demoMs)
                     }
                 }
             },45)
@@ -664,8 +823,9 @@ class MainActivity:Activity(){
                 (!branchOnly || it.branched) && (!favoritesOnly || favorite(it)) && it.query.contains(search,true) && it.levels.any{d->d.matches(rank,star)}}
             filtered=when(sortMode){
                 1->matches.sortedByDescending{it.bpm.toDoubleOrNull()?:0.0}
-                2->matches.sortedByDescending{it.modified}
-                3->matches.sortedWith(compareBy({it.group.groupOrder},{it.group.order},{it.title}))
+                2->byScore(matches)
+                3->matches.sortedByDescending{it.modified}
+                4->matches.sortedWith(compareBy({it.group.groupOrder},{it.group.order},{it.title}))
                 else->matches
             }
             val e=filtered.find{it.file.path==remembered}?:filtered.firstOrNull()
@@ -705,7 +865,8 @@ class MainActivity:Activity(){
             remembered=e.file.path;filter();true
         }
         field.addTextChangedListener(object:android.text.TextWatcher{
-            override fun afterTextChanged(s:android.text.Editable?){search=s.toString().trim();scrollIndex=0;filter();songs.setSelection(0)}
+            override fun afterTextChanged(s:android.text.Editable?){clear.visibility=if(s.isNullOrEmpty())View.GONE else View.VISIBLE
+                search=s.toString().trim();scrollIndex=0;filter();songs.setSelection(0)}
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
             override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){}
         })
@@ -751,86 +912,144 @@ class MainActivity:Activity(){
         calibration=null
         inSettings=true
         val row=screen()
-        val nav=row.panel(.24f)
-        nav.arrive(dx=-22,dy=0)
-        nav.caption("演奏设置",20)
-        nav.chip("‹  返回曲库",coral){home()}
-        nav.chip("鼓面编辑",plum){editingPads=true;setContentView(EditPads(this))}
-        nav.chip("试打鼓声",plum){audition()}
-        nav.chip("自动校准",violet){calibrate()}
-        fun LinearLayout.toggle(key:String,name:String){
-            chip(name,if(opt(key,1)==1)coral else plum,39){
-                setOpt(key,1-opt(key,1));settings()
+        // Increase touch targets in tall landscape windows, without changing system density.
+        val scale=if(tablet)(resources.configuration.screenHeightDp/350f).coerceIn(1.2f,2.1f) else 1f
+        fun sz(n:Int)=(n*resources.displayMetrics.density*scale).toInt()
+        fun button(n:Int)=if(tablet)(n*scale/1.2f).toInt() else n
+        val cyan=0xff70eaff.toInt()
+        val surface=0xff403674.toInt()
+        fun column(title:String,weight:Float):LinearLayout{
+            val pane=row.panel(weight).apply{
+                background=pill(0xf2231d48.toInt(),sz(18).toFloat())
+                setPadding(sz(7),sz(4),sz(7),sz(6))
             }
-        }
-        nav.strip().apply{toggle("fps","FPS");toggle("flight","飞出")}
-        nav.strip().apply{toggle("clicks","按键");toggle("demo","试听")}
-        fun column(title:String):LinearLayout{
-            val pane=row.panel(.38f)
-            pane.arrive(row.childCount*34L)
-            pane.caption(title,18)
+            pane.arrive(row.childCount*32L)
+            pane.caption(title,17).apply{height=sz(34)}
             val col=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
-            pane.addView(ScrollView(this).apply{addView(col)})
+            pane.addView(ScrollView(this).apply{addView(col)},-1,-1)
             return col
+        }
+        fun LinearLayout.toggle(key:String,name:String){
+            val item=chip(name,surface,button(if(tablet)37 else 35)){}
+            fun paint(){
+                val enabled=opt(key,1)==1
+                item.isSelected=enabled
+                item.setTextColor(if(enabled)Color.WHITE else 0xffc7bfde.toInt())
+                item.background=pill(if(enabled)violet else surface,sz(13).toFloat())
+                item.setCompoundDrawables(pill(if(enabled)cyan else 0xff968bb7.toInt(),sz(5).toFloat())
+                    .apply{setBounds(0,0,sz(7),sz(7))},null,null,null)
+            }
+            item.textSize=sp(13);item.setPadding(sz(7),0,sz(5),0)
+            item.setOnClickListener{click();setOpt(key,1-opt(key,1));paint()}
+            paint()
         }
         fun LinearLayout.slider(label:String,key:String,start:Int,end:Int,default:Int,unit:String){
             val card=LinearLayout(context).apply{
                 orientation=LinearLayout.VERTICAL
-                background=pill(0xf7ffffff.toInt(),dp(12).toFloat())
+                background=pill(surface,sz(12).toFloat())
             }
-            addView(card,LinearLayout.LayoutParams(-1,dp(58)).apply{topMargin=dp(4)})
-            val caption=card.caption("",13,plum)
+            addView(card,LinearLayout.LayoutParams(-1,sz(56)).apply{setMargins(sz(2),sz(3),sz(2),sz(2))})
+            val header=card.strip().apply{setPadding(sz(12),sz(3),sz(12),0)}
+            header.caption(label,13).apply{
+                gravity=Gravity.START or Gravity.CENTER_VERTICAL
+                layoutParams=LinearLayout.LayoutParams(0,sz(19),1f)
+            }
+            val value=header.caption("",13,cyan).apply{
+                gravity=Gravity.END or Gravity.CENTER_VERTICAL
+                layoutParams=LinearLayout.LayoutParams(-2,sz(19))
+            }
             val controls=card.strip()
             val seek=SeekBar(context).apply{
                 min=start;max=end;progress=opt(key,default)
-                progressTintList=android.content.res.ColorStateList.valueOf(violet)
-                thumbTintList=android.content.res.ColorStateList.valueOf(coral)
+                contentDescription=label
+                progressTintList=android.content.res.ColorStateList.valueOf(cyan)
+                progressBackgroundTintList=android.content.res.ColorStateList.valueOf(0xff766ca9.toInt())
+                thumbTintList=android.content.res.ColorStateList.valueOf(Color.WHITE)
             }
             fun adjust(sign:Int){
                 controls.addView(TextView(context).apply{
                     text=if(sign<0)"−" else "+"
-                    gravity=Gravity.CENTER;textSize=21f;setTextColor(plum)
+                    gravity=Gravity.CENTER;textSize=sp(19);setTextColor(Color.WHITE)
+                    isSoundEffectsEnabled=false;pressFeedback()
                     setOnClickListener{click();seek.progress+=sign}
-                },dp(40),dp(38))
+                },sz(38),sz(34))
             }
             adjust(-1)
-            controls.addView(seek,LinearLayout.LayoutParams(0,dp(38),1f))
+            controls.addView(seek,LinearLayout.LayoutParams(0,sz(34),1f))
             adjust(1)
-            fun update(n:Int){caption.text="$label    $n$unit"}
-            update(seek.progress)
+            value.text="${seek.progress}$unit"
             seek.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
                 override fun onProgressChanged(s:SeekBar,n:Int,user:Boolean){
-                    update(n);prefs.edit().putInt(key,n).apply()
+                    value.text="$n$unit";setOpt(key,n)
                 }
                 override fun onStartTrackingTouch(s:SeekBar){}
                 override fun onStopTrackingTouch(s:SeekBar){}
             })
         }
-        column("声音与操作").apply{
+        column("演奏设置",.28f).apply{
+            chip("‹  返回曲库",coral,button(35)){home()}
+            chip("鼓面编辑",surface,button(35)){editingPads=true;setContentView(EditPads(this@MainActivity))}
+            chip("自动校准",surface,button(35)){calibrate()}
+            chip("试打鼓声",surface,button(35)){audition()}
+            strip().apply{toggle("fps","FPS");toggle("flight","飞出")}
+            strip().apply{toggle("clicks","按键音");toggle("demo","试听")}
             toggle("motion","增强动效")
-            strip().apply{
-                chip(if(opt("classic")==0)"木胴鼓" else "电子鼓",plum,36){
-                    prefs.edit().putInt("classic",1-opt("classic")).apply();settings()
-                }
-                chip(listOf("双鼓","单鼓","四分区")[opt("layout")],plum,36){
-                    prefs.edit().putInt("layout",(opt("layout")+1)%3).apply();settings()
-                }
-            }
+        }
+        column("声音与操作",.36f).apply{
             slider("鼓声音量","drumVolume",0,100,100,"%")
             slider("音乐音量","musicVolume",0,100,65,"%")
             slider("咚区域比例","ratio",25,90,62,"%")
             slider("音符流速","speed",25,400,100,"%")
+            strip().apply{
+                chip(if(opt("classic")==0)"木胴鼓" else "电子鼓",surface,button(39)){}.apply{
+                    setOnClickListener{
+                        click();setOpt("classic",1-opt("classic"))
+                        text=if(opt("classic")==0)"木胴鼓" else "电子鼓"
+                    }
+                }
+                val layouts=listOf("双鼓","单鼓","四分区")
+                chip(layouts[opt("layout")],surface,button(39)){}.apply{
+                    setOnClickListener{
+                        click();setOpt("layout",(opt("layout")+1)%layouts.size)
+                        text=layouts[opt("layout")]
+                    }
+                }
+            }
         }
-        column("时间校准").apply{
+        column("时间校准",.36f).apply{
             slider("自动鼓声提前","lead",-100,200,25," ms")
             slider("全局偏移","offset",-300,300,0," ms")
             slider("判定偏移","judge",-500,500,0," ms")
             slider("画面偏移","visual",-500,500,0," ms")
-            caption("偏移正值延后 · 鼓声提前量反向",12)
-            caption("拖动粗调，点 ± 微调 1 ms",12)
+            caption("正值延后 · 鼓声提前量相反",12,cyan).apply{height=sz(40)}
         }
     }
-    private val rates=listOf(100,75,50,85,90,110,125,150)
+    fun setRate(percent:Int){
+        rateIndex=rates.indexOf(percent)
+        setOpt("mod.rate",rateIndex)
+    }
+    val rates=listOf(100,75,50,85,90,110,125,150)
+    // Preserve the original index order for existing MOD preferences.
+    private val rateOrder=rates.indices.sortedBy{rates[it]}
+    private fun LinearLayout.rateControl(initial:Int,change:(Int)->Unit):()->Unit{
+        val row=strip()
+        var index=initial
+        lateinit var label:TextView
+        fun select(next:Int){
+            index=next
+            label.text="曲速  ${rates[index]}%"
+            change(index)
+        }
+        fun step(delta:Int)=select(rateOrder[(rateOrder.indexOf(index)+delta).coerceIn(rateOrder.indices)])
+        row.chip("−",plum){step(-1)}
+        label=row.caption("曲速  ${rates[index]}%",16).apply{
+            layoutParams=LinearLayout.LayoutParams(0,dp(48),3f)
+            isSoundEffectsEnabled=false
+            setOnClickListener{click();select(0)}
+        }
+        row.chip("+",plum){step(1)}
+        return {select(0)}
+    }
     private var rateIndex=0
     private var mode=0
     private val modes=listOf("原谱","翻转","随机")
@@ -860,11 +1079,8 @@ class MainActivity:Activity(){
         AlertDialog.Builder(this).setTitle("试听鼓声").setView(v).setPositiveButton("完成",null)
             .setOnDismissListener{endPreview()}.show()
     }
-    private fun key(chart:Chart):String{
-        val file=entry!!.file
-        val id=if(file.path.startsWith(filesDir.path+"/"))file.parentFile!!.name else file.path
-        return "ac16.$id.${chart.name}.${chart.level}"
-    }
+    private fun recordId(file:File)=if(file.path.startsWith(filesDir.path+"/"))file.parentFile!!.name else file.path
+    private fun key(chart:Chart)="ac16.${recordId(entry!!.file)}.${chart.name}.${chart.level}"
     private fun stamp(ms:Long)="%02d:%02d.%d".format(ms/60000,ms/1000%60,ms/100%10)
     private fun loopDialog(refresh:()->Unit){
         if(songMs<1200){toast("音频太短或时长未知");return}
@@ -897,30 +1113,92 @@ class MainActivity:Activity(){
             .setPositiveButton("开启循环"){_,_->loop=a.progress*100L..b.progress*100L;refresh()}
             .setNegativeButton("取消",null).setNeutralButton("关闭循环"){_,_->loop=null;refresh()}.show()
     }
+    private fun openSheet(chart:Chart){
+        val plan=PracticeSheet(chart.arrange(mode,small))
+        if(plan.bars.isEmpty()){toast("没有可练习的小节");return}
+        prefs.edit().putString("last."+entry!!.file.path,key(chart)).apply()
+        menu.stop();generation++
+        active=chart;sheet=plan
+        showSheet()
+    }
+
+    private fun showSheet(){
+        val plan=sheet!!
+        loop=null
+        val panel=screen().panel(1f)
+        val nav=panel.strip().apply{gravity=Gravity.CENTER_VERTICAL}
+        nav.chip("‹  选曲",plum,38){home()}
+        val title=nav.caption(entry!!.title+"   "+plan.chart.difficulty()+
+            if(active?.branches!=null && !fromResult)"  ·  N" else "",16)
+        title.layoutParams=LinearLayout.LayoutParams(0,-2,4f)
+        val list=ListView(this).apply{
+            divider=null;isFastScrollEnabled=true;selector=android.graphics.drawable.ColorDrawable(0)
+        }
+        nav.chip("${plan.columns} 小节 / 行",violet,38){
+            plan.top=list.firstVisiblePosition*plan.columns
+            plan.columns=when(plan.columns){4->2;2->1;else->4}
+            showSheet()
+        }.apply{(layoutParams as LinearLayout.LayoutParams).weight=1.4f}
+        panel.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+        val bottom=panel.strip().apply{gravity=Gravity.CENTER_VERTICAL}
+        val range=bottom.caption("",14)
+        range.layoutParams=LinearLayout.LayoutParams(0,-2,2.5f)
+        fun refresh(){
+            val a=plan.first+1;val b=plan.last+1
+            val clip=plan.clip
+            range.text=when{
+                clip!=null->"${stamp(clip.first)} – ${stamp(clip.last)}"
+                plan.anchor!=null->"第 $a 小节   ·   再点选终点"
+                a==1 && b==plan.bars.size->"全曲  $b 小节   ·   点选起止小节"
+                else->"第 $a – $b 小节    ·    ${plan.notes().size} 音符"
+            }
+        }
+        val lanes=MeasureAdapter(this,plan){refresh()}
+        list.adapter=lanes;list.setSelection(plan.top/plan.columns)
+        bottom.chip("全曲",plum){plan.reset();lanes.notifyDataSetChanged();refresh()}
+        bottom.chip("手序练习",violet){
+            plan.top=list.firstVisiblePosition*plan.columns
+            val notes=plan.notes()
+            if(notes.isEmpty()){toast("选段内没有音符");return@chip}
+            steps=StepView(this,HandSequence(notes))
+            setContentView(steps)
+        }
+        bottom.chip("音乐跟打",coral){
+            plan.top=list.firstVisiblePosition*plan.columns
+            val span=plan.range()
+            if(span.last<=0 || (songMs>0 && span.first>=songMs)){toast("选段超出音频范围");return@chip}
+            loop=span
+            start(active!!)
+        }
+        refresh()
+    }
+
     private fun start(chart:Chart){
         menu.stop()
         stopGame()
         if(exam==null)prefs.edit().putString("last."+entry!!.file.path,key(chart)).apply()
         active=chart
-        val p=MediaPlayer()
+        var p:StageAudio?=null
         try{
-            p.setDataSource(selected!!.second.path)
-            p.prepare()
-            game=Stage(this,chart.arrange(mode,small),p,auto,rates[rateIndex]/100.0,loop)
+            p=StageAudio(selected!!.second.path)
+            game=Stage(this,sheet?.chart?:chart.arrange(mode,small),p,auto,rates[rateIndex]/100.0,loop)
             setContentView(game)
         }catch(e:Exception){
-            p.release()
+            p?.release()
             android.util.Log.e("Taiko","Cannot start",e)
             toast("无法开始演奏")
+            if(exam!=null)danPage()
         }
     }
     fun restart(){exam?.let{beginExam(it)}?:start(active!!)}
     fun result(r:Results){
+        val played=game?.playedChart()
+        val usedRate=game?.usedRate==true
         stopGame()
         exam?.let{examResult(it,r);return}
         val chart=active!!
         val record=key(chart)
-        val ranked=loop==null && !auto && rateIndex==0 && mode==0 && !small && opt("mod.roll")==0
+        val ranked=!usedRate && !free && loop==null && !auto && rateIndex==0 && mode==0 && !small && opt("mod.roll")==0
         val oldBest=opt(record)
         val improved=ranked && r.score>oldBest
         if(ranked && r.score>0)prefs.edit().putInt(record,maxOf(opt(record),r.score))
@@ -935,6 +1213,16 @@ class MainActivity:Activity(){
             val tier=when{r.miss>0->1;r.ok>0->2;else->3}
             setOpt(k,maxOf(tier,opt(k)))
         }
+        val mark=finishMark(listOf(r))
+        if(mark!=null && !free && loop==null && !auto){
+            transition(mark,selected!!.first.title,if(mark=="AP")"ALL PERFECT" else "FULL COMBO"){
+                songReport(r,played,ranked,improved,oldBest)
+            }
+        }else songReport(r,played,ranked,improved,oldBest)
+    }
+    private fun songReport(r:Results,played:Chart?,ranked:Boolean,improved:Boolean,oldBest:Int){
+        val record=key(active!!)
+        val chart=active!!
         val heading=when{
             auto->"自动演奏完成"
             !ranked->"练习结束 · 不计纪录"
@@ -971,9 +1259,30 @@ class MainActivity:Activity(){
         val report=Report(this,r,auto,line,improved)
         page.addView(report,LinearLayout.LayoutParams(-1,0,1f).apply{setMargins(0,dp(5),0,dp(7))})
         val bar=r.sections?.let{SectionBar(this,it)}
-        if(bar!=null)page.addView(bar,-1,dp(44))
+        if(bar!=null)page.addView(bar,-1,dp(if(tablet)55 else 44))
         val nav=page.strip()
         nav.chip("‹    返回选曲",plum,42){home()}
+        if(bar!=null && played!=null && played.measures.isNotEmpty()){
+            var selection:LongRange?=null
+            val practice=nav.chip("拖选分段条",violet,42){
+                val span=selection?:return@chip
+                val plan=PracticeSheet(played)
+                if(!plan.selectClip(span)){toast("选段内没有音符");return@chip}
+                if(songMs>0 && span.first>=songMs){toast("选段超出音频范围");return@chip}
+                fromResult=true;free=true;sheet=plan;loop=span
+                // A demonstration should still lead to hands-on practice.
+                auto=false
+                start(chart)
+                if(game==null)showSheet()
+            }
+            practice.isEnabled=false;practice.alpha=.65f
+            bar.onSelection={span->
+                selection=span
+                practice.isEnabled=span!=null
+                practice.alpha=if(span==null).65f else 1f
+                practice.text=if(span==null)"拖选分段条" else "▶  练习选段"
+            }
+        }
         nav.chip("↻    再来一次",coral,42){restart()}
         val burst=if(r.good+r.ok>0 && (improved || r.miss==0 || r.soul>=r.clearAt)){
             Ribbons(this).also{(page.parent as FrameLayout).addView(it,-1,-1)}
@@ -982,15 +1291,25 @@ class MainActivity:Activity(){
         nav.arrive(110)
         Tally(report,bar,burst).play()
     }
-    private fun stopGame(){game?.close();game=null}
-    override fun onPause(){calibration?.pause();menu.pause();game?.pause();preview?.pause();super.onPause()}
-    override fun onResume(){super.onResume();menu.resume();calibration?.start();preview?.resume()}
+    private fun stopGame(){steps?.close();steps=null;game?.close();game=null}
+    override fun onPause(){interlude?.pauseClock();steps?.pause();calibration?.pause();menu.pause();game?.pause();preview?.pause();super.onPause()}
+    override fun onResume(){super.onResume();interlude?.resumeClock();steps?.resume();menu.resume();calibration?.start();preview?.resume()}
     override fun onDestroy(){calibration?.close();menu.release();endPreview();stopGame();super.onDestroy()}
     @Deprecated("Android back")
     override fun onBackPressed(){
-        if(calibration!=null || editingPads)settings() else if(game!=null){game?.pause()}else if(inSettings || active!=null) home() else super.onBackPressed()
+        when{
+            calibration!=null || editingPads->settings()
+            steps!=null->quit()
+            game!=null->game?.pause()
+            interlude!=null->return
+            exam!=null->danPage()
+            inSettings || active!=null->home()
+            browsing->modesPage()
+            else->super.onBackPressed()
+        }
     }
-    fun quit(){stopGame();home()}
+    fun leavePractice(){stopGame();home()}
+    fun quit(){stopGame();if(exam!=null)danPage() else if(sheet!=null)showSheet() else home()}
     private fun toast(msg:String)=Toast.makeText(this,msg,Toast.LENGTH_LONG).show()
     private fun read(dir:File):Pair<Song,File>{
         val files=dir.listFiles().orEmpty()

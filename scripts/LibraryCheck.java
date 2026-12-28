@@ -53,7 +53,9 @@ class LibraryCheck {
     String k="ok";
     try{
       var s=Tja.INSTANCE.parse(Files.readAllBytes(file));
-      categories.merge(cat.group(file.toFile(),"").getName(),1,Integer::sum);
+      var genre=CatalogKt.definition(file.toFile()).lines().map(String::trim)
+          .filter(line->line.startsWith("GENRE:")).map(line->line.substring(6).trim()).findFirst().orElse("");
+      categories.merge(cat.group(file.toFile(),genre).getName(),1,Integer::sum);
       for(var c:s.getCharts()){
         var b=c.getBranches();
         if(b!=null){

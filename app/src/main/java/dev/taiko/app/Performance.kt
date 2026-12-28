@@ -27,5 +27,13 @@ class Performance(val duration:Double){
         val index=(time*bins.size/duration).toInt().coerceIn(bins.indices)
         bins[index][judgement]++
     }
+    // Both dragged cells are included. The resulting audio end is exclusive.
+    fun span(a:Int,b:Int):LongRange{
+        require(a in bins.indices && b in bins.indices)
+        val start=kotlin.math.floor(duration*minOf(a,b)/bins.size).toLong()
+        val end=kotlin.math.ceil(duration*(maxOf(a,b)+1)/bins.size).toLong()
+        return start..end
+    }
+    fun counts(a:Int,b:Int)=IntArray(3){j->(minOf(a,b)..maxOf(a,b)).sumOf{bins[it][j]}}
     fun clear()=bins.forEach{it.fill(0)}
 }

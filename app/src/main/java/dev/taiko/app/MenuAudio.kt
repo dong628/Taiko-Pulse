@@ -17,29 +17,105 @@ class MenuAudio(private val host:MainActivity){
     fun click(confirm:Boolean=false){
         if(host.opt("clicks",1)==1)clicks.play(if(confirm)accept else select,.68f,.68f,0,0,1f)
     }
-    fun stop(){
+    private var inMenu=false
+    private var foreground=false
+    private var theme:MediaPlayer?=null
+    private var ready=false
+    private var playing=false
+    private var level=0f
+    private var goal=0f
+    private val restore=Runnable{updateTheme()}
+    private val envelope=object:Runnable{
+        override fun run(){
+            val p=theme?:return
+            if(!ready)return
+            if(goal>0 && !playing){
+                p.start();playing=true
+                android.util.Log.i("TaikoMenu","Theme fade in")
+            }
+            level=if(goal>level)minOf(goal,level+goal/50f) else maxOf(goal,level-.04f)
+            p.setVolume(level,level)
+            if(level!=goal)handler.postDelayed(this,16)
+            else if(level==0f && playing){p.pause();playing=false}
+        }
+    }
+    private fun updateTheme(){
+        handler.removeCallbacks(restore)
+        handler.removeCallbacks(envelope)
+        goal=if(inMenu && foreground && current==null)host.opt("musicVolume",65)*.005f else 0f
+        if(ready)envelope.run()
+    }
+    fun enter(){
+        inMenu=true
+        if(theme==null){
+            val p=MediaPlayer()
+            theme=p
+            p.setOnErrorListener{_,_,_->dropTheme();true}
+            p.setOnPreparedListener{
+                if(theme===it){
+                    ready=true
+                    it.isLooping=true
+                    it.setVolume(0f,0f)
+                    updateTheme()
+                }
+            }
+            try{
+                host.assets.openFd(Originals.MENU).use{p.setDataSource(it.fileDescriptor,it.startOffset,it.length)}
+                p.prepareAsync()
+            }catch(e:Exception){
+                android.util.Log.w("TaikoMenu","BGM unavailable",e)
+                dropTheme()
+            }
+        }
+        stopPreview()
+    }
+    private fun dropTheme(){
+        handler.removeCallbacks(envelope)
+        handler.removeCallbacks(restore)
+        theme?.release();theme=null;ready=false;playing=false;level=0f
+    }
+    fun stopPreview(){
         suspended=null
-        current?.fade()
+        val old=current
         current=null
+        old?.fade()
+        // Selecting another song starts asynchronous chart loading. Avoid a burst of BGM in between.
+        if(old==null)updateTheme() else handler.postDelayed(restore,240)
+    }
+    fun stop(){
+        inMenu=false
+        stopPreview()
+        updateTheme()
     }
     private var suspended:Pair<File,Long>?=null
     fun pause(){
+        foreground=false
         suspended=current?.let{it.file to it.start}
         silence()
+        handler.removeCallbacks(envelope)
+        handler.removeCallbacks(restore)
+        if(playing)theme?.pause()
+        playing=false;level=0f
+        if(ready)theme?.setVolume(0f,0f)
     }
     fun resume(){
+        foreground=true
         val track=suspended
         suspended=null
         if(track!=null)demo(track.first,track.second)
+        updateTheme()
     }
     private fun silence(){
+        current=null
         live.toList().forEach{it.close()}
     }
     fun demo(file:File,start:Long){
-        if(host.opt("demo",1)==0 || current?.file==file)return
-        stop()
+        if(!inMenu || !foreground || host.opt("demo",1)==0 || current?.file==file)return
+        val old=current
         val next=Preview(file,start)
         live+=next;current=next
+        old?.fade()
+        updateTheme()
         next.prepare()
     }
     private inner class Preview(val file:File,val start:Long):Runnable{
@@ -73,7 +149,14 @@ class MenuAudio(private val host:MainActivity){
                     run()
                 }
             }
-            try{player.setDataSource(file.path);player.prepareAsync()}catch(e:Exception){close()}
+            try{
+                if(Originals.isOriginal(host,file)){
+                    host.assets.openFd(Originals.MENU).use{
+                        player.setDataSource(it.fileDescriptor,it.startOffset,it.length)
+                    }
+                }else player.setDataSource(file.path)
+                player.prepareAsync()
+            }catch(e:Exception){close()}
         }
         private fun repeatClip(){
             handler.removeCallbacks(this)
@@ -118,8 +201,8 @@ class MenuAudio(private val host:MainActivity){
             handler.removeCallbacks(this)
             player.release()
             live.remove(this)
-            if(current===this)current=null
+            if(current===this){current=null;updateTheme()}
         }
     }
-    fun release(){silence();clicks.release()}
+    fun release(){silence();dropTheme();clicks.release()}
 }

@@ -3,6 +3,7 @@ package dev.taiko.app
 import android.content.Context
 import android.graphics.*
 import android.view.View
+import android.view.MotionEvent
 import kotlin.math.max
 
 class SectionBar(context:Context,private val performance:Performance):View(context){
@@ -12,15 +13,37 @@ class SectionBar(context:Context,private val performance:Performance):View(conte
     private val totals=IntArray(3){j->bins.sumOf{it[j]}}
     private val left get()=width*.178f
     private val cell get()=width*.665f/bins.size
+    private var anchor=-1
     private var cursor=-1
+    private var dragging=false
+    private var counts=totals
+    var onSelection:(LongRange?)->Unit={}
+    private val first get()=minOf(anchor,cursor)
+    private val last get()=maxOf(anchor,cursor)
     var reveal=1f
         set(value){field=value;invalidate()}
     private fun stamp(i:Int):String{
         val t=(performance.duration*i/bins.size/100).toInt()
         return "%d:%02d.%d".format(t/600,t/10%60,t%10)
     }
-    override fun onTouchEvent(e:android.view.MotionEvent):Boolean{
-        cursor=if(e.x in left..left+cell*bins.size)((e.x-left)/cell).toInt().coerceIn(bins.indices) else -1
+    override fun onTouchEvent(e:MotionEvent):Boolean{
+        val index=((e.x-left)/cell).toInt().coerceIn(bins.indices)
+        when(e.actionMasked){
+            MotionEvent.ACTION_DOWN->{
+                dragging=e.x in left..left+cell*bins.size
+                anchor=if(dragging)index else -1
+            }
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP->{
+                if(!dragging)return true
+                if(e.actionMasked==MotionEvent.ACTION_UP)dragging=false
+                if(index==cursor)return true
+            }
+            MotionEvent.ACTION_CANCEL->{dragging=false;anchor=-1}
+            else->return true
+        }
+        cursor=if(anchor<0)-1 else index
+        counts=if(anchor<0)totals else performance.counts(first,last)
+        onSelection(if(anchor<0)null else performance.span(first,last))
         invalidate()
         return true
     }
@@ -44,18 +67,28 @@ class SectionBar(context:Context,private val performance:Performance):View(conte
             }
         }
         if(cursor>=0){
-            ink.color=Color.WHITE;ink.style=Paint.Style.STROKE;ink.strokeWidth=gap
-            val x=left+cell*cursor
-            canvas.drawRect(x-gap,bottom-8*pitch,x+cell,bottom+gap,ink)
+            val x=left+cell*first
+            val end=left+cell*(last+1)
+            ink.color=0xb0171228.toInt()
+            canvas.drawRect(left,0f,x,h,ink)
+            canvas.drawRect(end,0f,left+cell*bins.size,h,ink)
+            ink.color=0x2958e6ff
+            canvas.drawRect(x,0f,end,h,ink)
+            ink.color=Color.WHITE;ink.style=Paint.Style.STROKE;ink.strokeWidth=gap*1.5f
+            canvas.drawRect(x,h*.055f,end,h*.945f,ink)
             ink.style=Paint.Style.FILL
+            ink.color=colors[1]
+            canvas.drawCircle(x,h*.11f,gap*2,ink)
+            canvas.drawCircle(end,h*.89f,gap*2,ink)
         }
-        val counts=bins.getOrNull(cursor)?:totals
         val total=counts.sum()
         val unit=minOf(h*.28f,w*.017f)
         ink.textAlign=Paint.Align.CENTER
         ink.color=Color.WHITE
         ink.textSize=if(cursor<0)unit*1.12f else unit*.82f
-        canvas.drawText(if(cursor<0)"分段表现" else "${stamp(cursor)} – ${stamp(cursor+1)}",left*.5f,h*.42f,ink)
+        val label=if(cursor<0)"分段表现" else "${stamp(first)} – ${stamp(last+1)}"
+        if(ink.measureText(label)>left*.94f)ink.textSize*=left*.94f/ink.measureText(label)
+        canvas.drawText(label,left*.5f,h*.42f,ink)
         ink.textSize=unit*.9f
         for(i in counts.indices){
             ink.color=colors[i]

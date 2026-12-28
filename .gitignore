@@ -47,3 +47,9 @@ signing.properties
 !/app/src/main/res/raw/rim.wav
 !/app/src/main/res/raw/select.wav
 !/app/src/main/res/raw/skin.wav
+
+# Taiko Pulse's original bundled level, never the external library.
+!/app/src/main/assets/originals/paper_kite/PaperKite.ogg
+!/app/src/main/assets/originals/paper_kite/PaperKite.tja
+
+!/app/src/main/assets/originals/paper_kite/Menu.ogg

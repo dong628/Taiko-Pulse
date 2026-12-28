@@ -119,7 +119,11 @@ class Mark(private val kind:String,private val ink:Int):android.graphics.drawabl
                 }
                 star.close()
                 p.pathEffect=CornerPathEffect(1.65f)
-                p.style=if(kind=="已收藏")Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE
+                if(kind=="已收藏"){
+                    p.style=Paint.Style.FILL;p.color=0xffffd443.toInt()
+                    c.drawPath(star,p)
+                    p.style=Paint.Style.STROKE;p.color=ink
+                }
                 c.drawPath(star,p);p.pathEffect=null;p.style=Paint.Style.STROKE
             }
             "小音符"->{
@@ -181,10 +185,43 @@ class Mark(private val kind:String,private val ink:Int):android.graphics.drawabl
 
 class IconButton(context:Context,val name:String,val ink:Int):View(context){
     private val mark=Mark(name,ink)
+    private val filled=if(name=="收藏")Mark("已收藏",ink) else null
     init{contentDescription=name;tooltipText=name;pressFeedback()}
     override fun onDraw(c:Canvas){
         val r=minOf(width,height)/3
+        val mark=if(isSelected)filled?:this.mark else this.mark
         mark.setBounds(width/2-r,height/2-r,width/2+r,height/2+r)
         mark.draw(c)
+    }
+}
+
+class PulseSky(context:Context):View(context){
+    private val moving=context.motion()
+    private val ink=Paint(Paint.ANTI_ALIAS_FLAG)
+    private lateinit var sky:LinearGradient
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){
+        sky=LinearGradient(0f,0f,w.toFloat(),h*.7f,
+            intArrayOf(0xff072f57.toInt(),0xff111039.toInt(),0xff361244.toInt()),
+            null,Shader.TileMode.CLAMP)
+    }
+    override fun onDraw(c:Canvas){
+        val w=width.toFloat();val h=height.toFloat()
+        val t=if(moving)android.os.SystemClock.uptimeMillis()/1000.0 else 0.0
+        ink.shader=sky;ink.alpha=255;c.drawPaint(ink);ink.shader=null
+        c.save()
+        c.skew(-.58f,0f)
+        for(i in 0..45){
+            val x=(((i*.618+t*.018)%1)*(w+h)).toFloat()
+            ink.color=if(i%2==0)0x0b00edff else 0x0cff5081
+            c.drawRect(x,0f,x+h*(if(i%5==0).095f else .006f),h,ink)
+        }
+        for(i in 0..49){
+            val x=(((i*.347+t*(1+i%3)*.06)%1)*(w+h)).toFloat()
+            val y=(i*37%51)*h/51
+            ink.color=if(i%2==0)0x5500efff else 0x55ff4160
+            c.drawRect(x,y,x+h*(.02f+.035f*(i%4)),y+h*.005f,ink)
+        }
+        c.restore()
+        if(moving && isShown && windowVisibility==VISIBLE)postInvalidateOnAnimation()
     }
 }

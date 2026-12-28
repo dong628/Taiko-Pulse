@@ -15,7 +15,7 @@ data class Entry(val file:File,val title:String,val artist:String,val levels:Lis
     }
 }
 data class Library(val entries:List<Entry>,val errors:List<String>,val specials:Set<String>,val exams:List<Exam>)
-class Shelf(context:Context){
+class Shelf(private val context:Context){
     private val index=context.getSharedPreferences("shelf1",0)
     private val roots=listOfNotNull(File(context.filesDir,"songs"),context.getExternalFilesDir("Songs"))
     @Volatile private var last:Library?=null
@@ -28,7 +28,9 @@ class Shelf(context:Context){
         val specials=mutableSetOf<String>()
         val manifests=mutableListOf<File>()
         val tasks=mutableListOf<Pair<Catalog,File>>()
-        for(root in roots){
+        val original=runCatching{Originals.install(context)}
+            .onFailure{errors+="纸鸢 · ${it.message}"}.getOrNull()
+        for(root in listOfNotNull(original)+roots){
             root.mkdirs()
             var folders=0
             val files=root.walkTopDown().onEnter{
@@ -89,6 +91,6 @@ class Shelf(context:Context){
         edit.apply()
         val exams=readExams(manifests,entries,errors)
         android.util.Log.i("TaikoShelf","tracks=${entries.size} parsed=$parsed errors=${errors.size} exams=${exams.size} ms=${android.os.SystemClock.elapsedRealtime()-start}")
-        return Library(entries.sortedBy{it.title.lowercase()},errors,specials,exams).also{last=it}
+        return Library(entries.sortedWith(compareBy({it.file.parentFile!=original},{it.title.lowercase()})),errors,specials,exams).also{last=it}
     }
 }
