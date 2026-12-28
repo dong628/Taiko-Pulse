@@ -26,6 +26,8 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
     private val pads=Pads(host)
     private val begin=(loop?.first?:0).toDouble()
     private val limit=(loop?.last?:0).toDouble()
+    private var entryTime=begin
+    private val laneSpeed get()=if(uniform)speed/rate else speed.toDouble()
     private var round=1
     private var seeking=false
     private val uniform=host.examGauge==null && host.opt("mod.uniform")==1
@@ -68,8 +70,8 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         override fun run(){
             if(dead || paused || seeking || cue>=autoSounds.size)return
             val position=clock(SystemClock.uptimeMillis())
-            if(loop!=null && position<begin){
-                postDelayed(this,((begin-position)/rate).toLong().coerceIn(1,80))
+            if(loop!=null && position<entryTime){
+                postDelayed(this,((entryTime-position)/rate).toLong().coerceIn(1,80))
                 return
             }
             val t=position+(lead-offset)*rate
@@ -162,7 +164,8 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
     }
     private fun rewind(){
         resumePoint=Double.NEGATIVE_INFINITY;replayPending=false
-        val pre=PracticeLead(begin,rate)
+        val pre=PracticeLead(begin,rate,chart.notes,laneSpeed,offset+visual)
+        entryTime=pre.entry
         originMs=pre.origin
         leadIn=pre.silence
         removeCallbacks(audioTick)
@@ -180,7 +183,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             base=(if(paused)pauseAt else SystemClock.uptimeMillis())+leadIn
             if(paused)frozen=originMs-leadIn*rate
             if((auto || assist) && !paused)post(audioTick)
-            android.util.Log.i("TaikoLoop","round=$round position=$originMs rate=$rate")
+            android.util.Log.i("TaikoLoop","round=$round position=$originMs entry=$entryTime begin=$begin rate=$rate")
             invalidate()
         }
         player.onEnd={if(!seeking)ended=SystemClock.uptimeMillis()}
@@ -376,7 +379,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         effects?.contact(x,y,inner,contact)
         val now=SystemClock.uptimeMillis()
         val eventClock=clock(now)-(now-e.eventTime)*rate
-        if(seeking || eventClock<resumePoint || (loop!=null && eventClock<begin))return true
+        if(seeking || eventClock<resumePoint || (loop!=null && eventClock<entryTime))return true
         val t=eventClock-(judge+offset)*rate
         advance(t)
         val n=hits.getOrNull(index)
@@ -390,12 +393,12 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         if(!paused && !seeking && !started && now>=base){
             started=true
             synced.reset(now,originMs/rate+(now-base))
-            player.start(rate)
+            player.start(rate,fadeIn=loop!=null && !replayPending)
         }
         if(!paused)fps(now)
         val playhead=clock(now)
         val replay=playhead<resumePoint
-        val counting=loop!=null && !replay && playhead<begin
+        val counting=loop!=null && !replay && playhead<entryTime
         if(!replay && replayPending && !paused && !seeking){
             replayPending=false
             android.util.Log.i("TaikoResume","at=$playhead score=$score combo=$combo miss=$miss bonus=$bonus")
@@ -455,11 +458,11 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         text((if(english)"Soul ${arcade.percent}%" else "魂 ${arcade.percent}%"),w*.505f,h*.133f,.039f,if(arcade.cleared)coral else dark)
         text(if(showStats)stats else if(conditions!=null)conditions.position else if(arcade.cleared)ui("通关","Clear") else (if(english)"Goal ${arcade.clearAt}%" else "目标 ${arcade.clearAt}%"),w*.69f,h*.132f,.035f,dark)
         val y=h*.29f
-        val line=w*.17f
+        val line=w*PracticeLead.LINE.toFloat()
         val r=min(h*.067f,w*.032f)
         box(0f,h*.16f,w,h*.42f,dark)
         val viewTime=time-visual*rate
-        val laneSpeed=if(uniform)speed/rate else speed.toDouble()
+        val laneSpeed=this.laneSpeed
         val half=max(1.5f,h*.0018f)
         if(!counting)for(n in bars){
             if(!route.active(n))continue
@@ -557,7 +560,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         effects?.draw(c,now,arcade.percent)
         if(!paused && !replay)conditions?.draw(c,w,h,good,ok,miss,bonus)
         if(counting && !paused){
-            val seconds=((begin-playhead)/rate/1000).coerceIn(.001,3.0)
+            val seconds=((entryTime-playhead)/rate/1000).coerceIn(.001,3.0)
             val number=ceil(seconds).toInt()
             val phase=(seconds-number+1).toFloat()
             val radius=h*.097f

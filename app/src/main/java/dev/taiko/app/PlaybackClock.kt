@@ -20,8 +20,20 @@ class PlaybackClock {
     }
 }
 
-// The clip boundaries use source milliseconds, but the count-in uses wall time.
-class PracticeLead(start:Double,rate:Double){
-    val origin=(start-3000.0*rate).coerceAtLeast(0.0)
-    val silence=Math.round((3000.0-(start-origin)/rate).coerceAtLeast(0.0))
+// All times except the countdown and silence are on the source timeline.
+class PracticeLead(start:Double,rate:Double,notes:List<Note>,scroll:Double,displayOffsetMs:Int){
+    // Invert Stage's projection. Allow for a large note's radius beyond the right edge.
+    // Later notes can enter first after a SCROLL or BPM change.
+    val entry=notes.fold(start){earliest,n->
+        val velocity=n.speed*scroll
+        if(velocity<=0.0)earliest else minOf(earliest,
+            n.time+displayOffsetMs*rate-(1.0-LINE+MARGIN)/velocity)
+    }
+    val origin=(entry-3000.0*rate).coerceAtLeast(0.0)
+    val silence=Math.round((origin-entry)/rate+3000.0).coerceAtLeast(0L)
+
+    companion object {
+        const val LINE=.17
+        private const val MARGIN=.046
+    }
 }

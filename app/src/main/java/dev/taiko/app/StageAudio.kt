@@ -58,29 +58,47 @@ class StageAudio(path:String){
         }
     }
     private var appliedRate=1.0
-    fun start(rate:Double){
+    private var gain=1f
+    private var fadeStart=0L
+    private val fade=object:Runnable{
+        override fun run(){
+            val t=((SystemClock.uptimeMillis()-fadeStart)/500f).coerceIn(0f,1f)
+            val volume=gain*t*t*(3f-2f*t)
+            try{player.setVolume(volume,volume)}catch(e:IllegalStateException){fail();return}
+            if(t<1f)audio.postDelayed(this,16)
+        }
+    }
+    fun start(rate:Double,fadeIn:Boolean){
         val id=++generation
         submit{
             playingId=id
+            audio.removeCallbacks(fade)
+            val initial=if(fadeIn)0f else gain
+            player.setVolume(initial,initial)
             if(rate!=appliedRate){
                 player.playbackParams=PlaybackParams().setSpeed(rate.toFloat()).setPitch(1f)
                 appliedRate=rate
             }
             player.start()
+            if(fadeIn){
+                fadeStart=SystemClock.uptimeMillis()
+                audio.post(fade)
+            }
             audio.postDelayed(tick,50)
         }
     }
     fun pause(){
         generation++
-        submit{audio.removeCallbacks(tick);player.pause()}
+        submit{audio.removeCallbacks(tick);audio.removeCallbacks(fade);player.pause()}
     }
     fun seekTo(ms:Long)=submit{player.seekTo(ms,MediaPlayer.SEEK_CLOSEST)}
-    fun setVolume(gain:Float)=submit{player.setVolume(gain,gain)}
+    fun setVolume(gain:Float)=submit{this.gain=gain;player.setVolume(gain,gain)}
     fun release(){
         if(released)return
         released=true
         audio.post{
             audio.removeCallbacks(tick)
+            audio.removeCallbacks(fade)
             if(::player.isInitialized)player.release()
             thread.quitSafely()
         }

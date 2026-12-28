@@ -26,7 +26,7 @@ Wait for the library scan to finish, then tap the title screen. To switch from S
 
 ## Practice count-in
 
-Play Along, results timeline selections, library loops and pause-screen A–B loops all start each round with a three-second countdown. The music leads into the selected passage with no notes or scoring. The countdown lasts three real seconds at every playback rate. If the song starts too close to the selection, silence fills the gap. Step drills start immediately.
+Play Along, results timeline selections, library loops and pause-screen A–B loops all start each round with a three-second countdown. Music fades in over half a second with no notes or scoring during the countdown. Notes then enter from the right. Travel time is added separately so the first hit stays on beat. The countdown lasts three real seconds at every playback rate. If the song starts too close to the selection, silence fills the gap. Step drills start immediately.
 
 ## Add charts
 

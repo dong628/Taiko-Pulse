@@ -43,10 +43,29 @@ class PracticeCheck {
         check(s.getClip()==null && s.range().getFirst()==3000);
         for(double rate:new double[]{.50,.75,.85,.9,1,1.1,1.25,1.5}){
             for(double start:new double[]{-500,0,10,1500,3000,4750,65000}){
-                var lead=new PracticeLead(start,rate);
+                var lead=new PracticeLead(start,rate,List.of(),1,0);
                 check(lead.getOrigin()>=0 && lead.getSilence()>=0);
                 check(Math.abs(lead.getSilence()+(start-lead.getOrigin())/rate-3000)<=.51);
                 if(start>=rate*3000)check(lead.getSilence()==0);
+            }
+        }
+        // No part of a note may be visible when the count-in ends.
+        for(double rate:new double[]{.5,1,1.5}){
+            for(double start:new double[]{0,1500,16010}){
+                for(double scroll:new double[]{.25,1,4,1/rate}){
+                    var notes=List.of(new Note(start,1,.0005,false),new Note(start+125,3,.00025,false),
+                        new Note(start+500,5,.00075,false));
+                    var lead=new PracticeLead(start,rate,notes,scroll,-62);
+                    double entry=lead.getEntry();
+                    check(Math.abs(lead.getSilence()+(entry-lead.getOrigin())/rate-3000)<=.51);
+                    double leftmost=Double.POSITIVE_INFINITY;
+                    for(var note:notes){
+                        double x=PracticeLead.LINE+(note.getTime()-entry-62*rate)*note.getSpeed()*scroll;
+                        check(x>=1.0459);
+                        leftmost=Math.min(leftmost,x);
+                    }
+                    check(Math.abs(leftmost-1.046)<.0001);
+                }
             }
         }
         UiLanguageKt.setEnglish(true);
