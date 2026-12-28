@@ -9,7 +9,7 @@ data class Entry(val file:File,val title:String,val artist:String,val levels:Lis
     val modified:Long,val jacket:String?){
     val query="$title $artist ${file.nameWithoutExtension} ${file.parentFile?.name} $wave $genre ${group.genre} ${group.name} $meta ${group.folders.joinToString("/")}"
     fun load():Pair<Song,File>{
-        require(file.length()<4_000_000){"谱面过大"}
+        require(file.length()<4_000_000){ui("谱面过大","Chart too large")}
         val song=Tja.parse(file.readBytes())
         return song to audio(file,song.wave)
     }
@@ -53,7 +53,7 @@ class Shelf(private val context:Context){
             try{
                 val stat=android.system.Os.stat(file.path)
                 val modified=stat.st_mtim.tv_sec*1000+stat.st_mtim.tv_nsec/1000000
-                require(stat.st_size<4_000_000){"谱面过大"}
+                require(stat.st_size<4_000_000){ui("谱面过大","Chart too large")}
                 val key=file.path
                 val stamp="v8:$modified:${stat.st_size}"
                 val cached=index.getString(key,null)?.let{runCatching{JSONObject(it)}.getOrNull()}

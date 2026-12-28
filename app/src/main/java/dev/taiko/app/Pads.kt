@@ -78,7 +78,7 @@ class EditPads(val host:MainActivity):View(host){
     override fun onDraw(c:Canvas){
         c.drawColor(0xff24204e.toInt())
         pads.draw(c,w,h)
-        val names=arrayOf("取消","重置",if(test)"继续编辑" else "试打","保存")
+        val names=arrayOf(ui("取消","Cancel"),ui("重置","Reset"),if(test)ui("继续编辑","Edit") else ui("试打","Test"),ui("保存","Save"))
         for(i in names.indices){
             pen.color=if(i==3)0xffff5476.toInt() else 0xff483e86.toInt()
             val x=(i+.5f)*w/4
@@ -86,8 +86,8 @@ class EditPads(val host:MainActivity):View(host){
             pen.color=Color.WHITE;pen.textSize=h*.055f;c.drawText(names[i],x,h*.12f,pen)
         }
         pen.textSize=h*.045f
-        c.drawText(if(test)"试打" else
-            (if(pads.layout==2)"分区" else "位置")+"   /   咚 ${(pads.ratio*100).roundToInt()}%",w/2,h*.26f,pen)
+        c.drawText(if(test)ui("试打","Test") else
+            (if(pads.layout==2)ui("分区","Zones") else ui("位置","Position"))+(if(english)"   /   Don ${(pads.ratio*100).roundToInt()}%" else "   /   咚 ${(pads.ratio*100).roundToInt()}%"),w/2,h*.26f,pen)
         if(!test){
             pen.strokeWidth=h*.012f;c.drawLine(w*.14f,h*.35f,w*.86f,h*.35f,pen)
             pen.color=0xffffca50.toInt();c.drawCircle(w*(.14f+.72f*(pads.ratio-.25f)/.65f),h*.35f,h*.042f,pen)

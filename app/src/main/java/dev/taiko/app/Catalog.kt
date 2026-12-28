@@ -10,14 +10,14 @@ fun audio(tja:File,wave:String):File{
     val file=File(dir,wave.replace('\\','/'))
     fun safe(f:File)=f.canonicalPath.startsWith(dir.path+"/") && f.isFile
     if(safe(file))return file
-    require(file.canonicalPath.startsWith(dir.path+"/")){"音频路径无效"}
+    require(file.canonicalPath.startsWith(dir.path+"/")){ui("音频路径无效","Invalid audio path")}
     val key=fileKey(file.name)
     return file.parentFile!!.listFiles()?.singleOrNull{fileKey(it.name)==key && safe(it)}
-        ?:error("缺少 $wave")
+        ?:error((if(english)"Missing $wave" else "缺少 $wave"))
 }
 
 fun File.definition():String{
-    require(length()<=4_000_000){"配置文件过大"}
+    require(length()<=4_000_000){ui("配置文件过大","Config too large")}
     val data=readBytes()
     val text=String(data,Charsets.UTF_8)
     return (if('�' in text)String(data,charset("Shift_JIS")) else text).removePrefix("\uFEFF")

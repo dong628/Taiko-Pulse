@@ -21,21 +21,22 @@ class Report(context:MainActivity,private val r:Results,private val auto:Boolean
     private val bold=Typeface.DEFAULT_BOLD
     private val colors=intArrayOf(butter,ice,pink)
     private val symbols=context.art.verdicts
+    private val englishVerdicts=arrayOf("GREAT","OK","MISS")
     private val rank=context.art.rank(r.rating)
     private val figures=intArrayOf(r.good,r.ok,r.miss)
     private val accents=intArrayOf(0xffffae37.toInt(),0xff3cc4ed.toInt(),0xffff4e79.toInt())
     private val gradients=arrayOfNulls<Shader>(3)
     private val detail=buildList{
-        add("最大连击" to r.best.toString());add("连打" to r.bonus.toString())
+        add(ui("最大连击","Max combo") to r.best.toString());add(ui("连打","Roll") to r.bonus.toString())
         if(!auto){
-            add("早" to r.early.toString());add("晚" to r.late.toString())
-            add("偏差 / ms" to if(r.good+r.ok==0)"—" else "%+.1f".format(r.average))
+            add(ui("早","Early") to r.early.toString());add(ui("晚","Late") to r.late.toString())
+            add(ui("偏差 / ms","Offset / ms") to if(r.good+r.ok==0)"—" else "%+.1f".format(r.average))
         }
     }
     private val peak=max(1,r.histogram.maxOrNull()?:0)
     private val score="%,d".format(r.score)
     private val rate="%.2f%%".format(r.accuracy)
-    private val soul="魂  ${r.soul}%"
+    private val soul=(if(english)"Soul  ${r.soul}%" else "魂  ${r.soul}%")
     private val path=Path()
     private var u=1f
     private val w get()=width.toFloat()
@@ -48,8 +49,8 @@ class Report(context:MainActivity,private val r:Results,private val auto:Boolean
         for(i in 0..2)gradients[i]=LinearGradient(0f,0f,tile*.4f,tall,colors[i],accents[i],Shader.TileMode.CLAMP)
     }
     init{
-        contentDescription="${r.rating} $score，良 ${r.good}，可 ${r.ok}，不可 ${r.miss}，精度 $rate。"+
-            detail.joinToString("，"){it.first+it.second}
+        contentDescription=(if(english)"${r.rating} $score, Great ${r.good}, OK ${r.ok}, Miss ${r.miss}, Accuracy $rate." else "${r.rating} $score，良 ${r.good}，可 ${r.ok}，不可 ${r.miss}，精度 $rate。")+
+            detail.joinToString(ui("，",", ")){it.first+it.second}
     }
     private fun step(start:Float,span:Float)=((phase-start)/span).coerceIn(0f,1f)
     private fun ease(t:Float)=1-(1-t)*(1-t)*(1-t)
@@ -106,7 +107,8 @@ class Report(context:MainActivity,private val r:Results,private val auto:Boolean
         }
         val tag=tall*.268f
         val punch=1+.12f*sin(PI*step(at+.06f,.28f)).toFloat()
-        symbols[i].draw(c,tile*.5f,tag,tile*.89f*punch,tall*.415f*punch)
+        if(english)label(c,englishVerdicts[i],tile*.5f,tag,tall*.22f*punch,navy,tile*.89f,true)
+        else symbols[i].draw(c,tile*.5f,tag,tile*.89f*punch,tall*.415f*punch)
         val count=ease(step(at+.04f,.38f))
         val number=if(count>=1)figures[i] else (count*figures[i]).toInt()
         label(c,number.toString(),tile/2,tall*.702f,tall*.46f,navy,tile*.88f,true)

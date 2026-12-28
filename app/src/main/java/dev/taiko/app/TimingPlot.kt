@@ -86,7 +86,7 @@ class SectionBar(context:Context,private val performance:Performance):View(conte
         ink.textAlign=Paint.Align.CENTER
         ink.color=Color.WHITE
         ink.textSize=if(cursor<0)unit*1.12f else unit*.82f
-        val label=if(cursor<0)"分段表现" else "${stamp(first)} – ${stamp(last+1)}"
+        val label=if(cursor<0)ui("分段表现","Sections") else "${stamp(first)} – ${stamp(last+1)}"
         if(ink.measureText(label)>left*.94f)ink.textSize*=left*.94f/ink.measureText(label)
         canvas.drawText(label,left*.5f,h*.42f,ink)
         ink.textSize=unit*.9f
@@ -99,7 +99,7 @@ class SectionBar(context:Context,private val performance:Performance):View(conte
             val y=h*(.41f+i*.40f)
             val value=if(i==0)counts[0].toDouble() else counts[0]+.5*counts[1]
             ink.textAlign=Paint.Align.LEFT;ink.color=0xffc8c1db.toInt()
-            canvas.drawText(if(i==0)"良率" else "精度",w*.857f,y,ink)
+            canvas.drawText(if(i==0)ui("良率","Great") else ui("精度","Acc."),w*.857f,y,ink)
             ink.textAlign=Paint.Align.RIGHT;ink.color=Color.WHITE
             canvas.drawText(if(total==0)"—" else "%.1f%%".format(100*value/total),w*.983f,y,ink)
         }

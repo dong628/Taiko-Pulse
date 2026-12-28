@@ -19,3 +19,9 @@ class PlaybackClock {
         slope=1.0+(error/160.0).coerceIn(-.12,.12)
     }
 }
+
+// The clip boundaries use source milliseconds, but the count-in uses wall time.
+class PracticeLead(start:Double,rate:Double){
+    val origin=(start-3000.0*rate).coerceAtLeast(0.0)
+    val silence=Math.round((3000.0-(start-origin)/rate).coerceAtLeast(0.0))
+}

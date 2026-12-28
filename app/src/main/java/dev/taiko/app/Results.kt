@@ -16,10 +16,10 @@ data class Results(val score:Int,val good:Int,val ok:Int,val miss:Int,val best:I
     }
     val average get()=sum/(good+ok).coerceAtLeast(1)
     val grade get()=when {
-        soul<clearAt -> "未达标"
-        miss+ok==0 -> "全良"
-        miss==0 -> "全连击"
-        else -> "通关"
+        soul<clearAt -> ui("未达标","Failed")
+        miss+ok==0 -> ui("全良","All Perfect")
+        miss==0 -> ui("全连击","Full Combo")
+        else -> ui("通关","Clear")
     }
 }
 

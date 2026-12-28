@@ -56,7 +56,7 @@ class Calibration(private val host:MainActivity, private val changed:()->Unit):V
         }
         player.setDataSource(file.path);player.isLooping=true;player.prepare()
         player.setVolume(.72f,.72f)
-        contentDescription="跟随节拍轻触"
+        contentDescription=ui("跟随节拍轻触","Tap to the beat")
     }
     override fun onAttachedToWindow(){super.onAttachedToWindow();start()}
     override fun onDetachedFromWindow(){close();super.onDetachedFromWindow()}
@@ -96,15 +96,15 @@ class Calibration(private val host:MainActivity, private val changed:()->Unit):V
         ink.color=0xee241b45.toInt()
         c.drawRoundRect(0f,0f,w,h,h*.07f,h*.07f,ink)
         if(complete){
-            text(if(stable)"校准完成" else "节奏不稳 · 建议重测",.20f,.10f,gold)
-            text("判定    ${host.opt("judge")}  →  $judgement ms",.40f,.082f)
-            text("画面    ${host.opt("visual")}  →  $picture ms",.56f,.082f)
-            text("中位绝对偏差    ${spread(audio)} / ${spread(visual)} ms",.79f,.06f,cyan)
+            text(if(stable)ui("校准完成","Calibrated") else ui("节奏不稳 · 建议重测","Unsteady · Retry"),.20f,.10f,gold)
+            text((if(english)"Hit    ${host.opt("judge")}  →  $judgement ms" else "判定    ${host.opt("judge")}  →  $judgement ms"),.40f,.082f)
+            text((if(english)"Display    ${host.opt("visual")}  →  $picture ms" else "画面    ${host.opt("visual")}  →  $picture ms"),.56f,.082f)
+            text((if(english)"MAD    ${spread(audio)} / ${spread(visual)} ms" else "中位绝对偏差    ${spread(audio)} / ${spread(visual)} ms"),.79f,.06f,cyan)
             return
         }
         val listen=audio.size<12
         val list=samples
-        text(if(listen)"01    听节拍轻触" else "02    圆点重合时轻触",.14f,.071f)
+        text(if(listen)ui("01    听节拍轻触","01    Tap to the beat") else ui("02    圆点重合时轻触","02    Tap as the dots meet"),.14f,.071f)
         text("${list.size} / 12",.257f,.066f,gold)
         if(!listen){
             val phase=player.currentPosition%period/period.toFloat()-.5f
@@ -123,7 +123,7 @@ class Calibration(private val host:MainActivity, private val changed:()->Unit):V
             ink.color=if(i==list.lastIndex)gold else 0xb06feeff.toInt()
             c.drawCircle(w*(.5f+v/1000f),h*.75f,h*(if(i==list.lastIndex).026f else .015f),ink)
         }
-        text("早                 ${if(list.isEmpty())"—" else "%+d ms".format(median(list))}                 晚",.926f,.06f)
+        text((if(english)"Early           ${if(list.isEmpty())"—" else "%+d ms".format(median(list))}           Late" else "早                 ${if(list.isEmpty())"—" else "%+d ms".format(median(list))}                 晚"),.926f,.06f)
         if(active && !listen)postInvalidateOnAnimation()
     }
 }

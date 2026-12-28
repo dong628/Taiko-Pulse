@@ -161,14 +161,14 @@ class StepView(private val host:MainActivity,private val seq:HandSequence):View(
         c.drawColor(DARK)
         p.color=plum;c.drawRect(0f,0f,w,h*.16f,p)
         p.color=Color.WHITE;p.textSize=min(h,w*.49f)*.052f
-        c.drawText("‹  选段",w*.1f,h*.10f,p)
-        c.drawText("重来",w*.92f,h*.10f,p)
+        c.drawText(ui("‹  选段","‹  Bars"),w*.1f,h*.10f,p)
+        c.drawText(ui("重来","Retry"),w*.92f,h*.10f,p)
         p.color=if(original)BLUE else violet
         c.drawRoundRect(w*.625f,h*.018f,w*.825f,h*.136f,r,r,p)
         p.color=Color.WHITE
-        c.drawText(if(original)"原谱间距" else "等距",w*.725f,h*.10f,p)
+        c.drawText(if(original)ui("原谱间距","Original") else ui("等距","Even"),w*.725f,h*.10f,p)
         p.textSize=min(h,w*.49f)*.045f
-        c.drawText("第 ${seq.round} 轮     ·     ${seq.cursor+1} / ${seq.notes.size}     ·     错 ${seq.mistakes}",w*.38f,h*.10f,p)
+        c.drawText((if(english)"#${seq.round}   ·   ${seq.cursor+1} / ${seq.notes.size}   ·   Miss ${seq.mistakes}" else "第 ${seq.round} 轮     ·     ${seq.cursor+1} / ${seq.notes.size}     ·     错 ${seq.mistakes}"),w*.38f,h*.10f,p)
         p.color=if(fade==0f)Color.WHITE else if(correct)GOLD else coral
         c.drawRect(0f,h*.15f,w*seq.cursor/seq.notes.size,h*.16f,p)
         c.drawCircle(line,y,r*(1.52f+fade*.24f),p)

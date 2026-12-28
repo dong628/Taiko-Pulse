@@ -15,8 +15,8 @@ class ExamBars(plan:Exam,previous:List<Results>){
         val total=rule.limits.size==1
         val limit=rule.limits[if(total)0 else previous.size]
         val base=if(total)previous.sumOf{rule.value(it)} else 0
-        val target=(if(rule.upper)"< " else "≥ ")+limit.red+"   金 "+limit.gold
-        val name=(if(total)"总 " else "本曲 ")+rule.label
+        val target=(if(rule.upper)"< " else "≥ ")+limit.red+ui("   金 ","   G  ")+limit.gold
+        val name=(if(total)ui("总 ","All  ") else ui("本曲 ","Song  "))+rule.label
         var last=-1
         var digits=""
     }
@@ -45,7 +45,7 @@ class ExamBars(plan:Exam,previous:List<Results>){
             c.drawRoundRect(x,y,end,y+h*.106f,r,r,ink)
             val left=x+r
             val right=end-r
-            ink.textSize=min(h*.036f,pitch*.061f)
+            ink.textSize=min(h*.036f,pitch*(if(english).052f else .061f))
             ink.textAlign=Paint.Align.LEFT
             ink.color=Color.WHITE
             c.drawText(m.name,left,y+h*.046f,ink)

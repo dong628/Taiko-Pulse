@@ -32,8 +32,8 @@ object Tja {
                 ':' in line->fields[line.substringBefore(':').trim().uppercase()]=line.substringAfter(':').trim()
             }
         }
-        require(body==null && charts.isNotEmpty()){"谱面缺少 START 或 END"}
-        return Song(fields["TITLE"]?:"未命名",fields["WAVE"].orEmpty(),charts, ((fields["DEMOSTART"]?.toDoubleOrNull()?:0.0)*1000).toLong().coerceAtLeast(0))
+        require(body==null && charts.isNotEmpty()){ui("谱面缺少 START 或 END","Missing START or END")}
+        return Song(fields["TITLE"]?:ui("未命名","Untitled"),fields["WAVE"].orEmpty(),charts, ((fields["DEMOSTART"]?.toDoubleOrNull()?:0.0)*1000).toLong().coerceAtLeast(0))
     }
 
     private fun decode(f:Map<String,String>,lines:List<String>):Chart {
@@ -57,7 +57,7 @@ object Tja {
             l.startsWith("#BRANCHSTART")->{
                 close()
                 val args=l.removePrefix("#BRANCHSTART").lowercase().split(',').map{it.trim()}
-                require(args.size>=3 && args[0] in listOf("p","r")){"分支条件无效"}
+                require(args.size>=3 && args[0] in listOf("p","r")){ui("分支条件无效","Invalid branch condition")}
                 targets+=Triple(args[0],args[1].toDouble(),args[2].toDouble())
                 locks.add(mutableSetOf())
                 broadcast("#FORK")
@@ -127,7 +127,7 @@ object Tja {
                         "#JOIN"->fork=-1
                         "#SECTION"->sections+=time
                         "#LEVELHOLD"->Unit
-                        else->error("暂不支持 $cmd")
+                        else->error((if(english)"Unsupported: $cmd" else "暂不支持 $cmd"))
                     }
                     continue
                 }
@@ -171,7 +171,7 @@ object Tja {
             }
         }
         if(pending.isNotEmpty())flush()
-        require(pending.all{it.startsWith('#')} && notes.any{it.type>0} && time.isFinite()){"谱面不完整"}
+        require(pending.all{it.startsWith('#')} && notes.any{it.type>0} && time.isFinite()){ui("谱面不完整","Incomplete chart")}
         return Chart(f["COURSE"]?:"Oni",f["LEVEL"]?:"?",notes,time,measures=measures)
     }
 }

@@ -186,7 +186,7 @@ class Mark(private val kind:String,private val ink:Int):android.graphics.drawabl
 class IconButton(context:Context,val name:String,val ink:Int):View(context){
     private val mark=Mark(name,ink)
     private val filled=if(name=="收藏")Mark("已收藏",ink) else null
-    init{contentDescription=name;tooltipText=name;pressFeedback()}
+    init{contentDescription=iconLabel(name);tooltipText=iconLabel(name);pressFeedback()}
     override fun onDraw(c:Canvas){
         val r=minOf(width,height)/3
         val mark=if(isSelected)filled?:this.mark else this.mark

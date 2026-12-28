@@ -67,7 +67,12 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
     private val audioTick=object:Runnable {
         override fun run(){
             if(dead || paused || seeking || cue>=autoSounds.size)return
-            val t=clock(SystemClock.uptimeMillis())+(lead-offset)*rate
+            val position=clock(SystemClock.uptimeMillis())
+            if(loop!=null && position<begin){
+                postDelayed(this,((begin-position)/rate).toLong().coerceIn(1,80))
+                return
+            }
+            val t=position+(lead-offset)*rate
             while(cue<autoSounds.size && autoSounds[cue].first<=t){
                 val n=autoSounds[cue++].second
                 if(!route.active(n))continue
@@ -157,15 +162,16 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
     }
     private fun rewind(){
         resumePoint=Double.NEGATIVE_INFINITY;replayPending=false
-        originMs=if(host.free)max(0.0,begin-850*rate) else begin
-        leadIn=if(host.free)(850-(begin-originMs)/rate).roundToLong().coerceAtLeast(0) else 850L
+        val pre=PracticeLead(begin,rate)
+        originMs=pre.origin
+        leadIn=pre.silence
         removeCallbacks(audioTick)
         seeking=true
         if(started && ended==0L)player.pause()
         started=false;ended=0
         cue=0;firstVisible=0;index=0;rollCursor=0;performance.clear();lastRoll=null;taps=0
         route.reset();histogram.fill(0);launches.fill(0);arcade.reset();score=0;combo=0;best=0;good=0;ok=0;miss=0;bonus=0;early=0;late=0;sum=0.0
-        missed=false;flash=0;lastGood=0;cueTime=0;contact=0
+        missed=false;flash=0;lastGood=0;cueTime=0;contact=0;launches.fill(0)
         player.seekTo(originMs.roundToLong())
     }
     init{
@@ -182,7 +188,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         player.setVolume(gain)
         player.onError={
             host.quit()
-            android.widget.Toast.makeText(host,"音频播放失败",1).show()
+            android.widget.Toast.makeText(host,ui("音频播放失败","Playback failed"),1).show()
         }
         player.sample={stamp,ms->
             if(!paused && started && !seeking && ended==0L && ms>0){
@@ -219,10 +225,12 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         sound.resume();paused=false
         rate=pendingRate
         usedRate=usedRate || rate!=1.0
-        if(!seeking && (started || resumePoint.isFinite()) && ended==0L){
+        if(loop!=null && frozen<begin && !resumePoint.isFinite() && !seeking){
+            rewind()
+        }else if(!seeking && (started || resumePoint.isFinite()) && ended==0L){
             // Keep all scoring cursors and branch choices at the original pause.
             resumePoint=max(resumePoint,frozen)
-            originMs=max(if(host.free)0.0 else begin,resumePoint-2000*rate)
+            originMs=max(0.0,resumePoint-2000*rate)
             replayPending=true
             android.util.Log.i("TaikoResume","from=$originMs to=$resumePoint score=$score combo=$combo miss=$miss bonus=$bonus")
             leadIn=(2000+(originMs-resumePoint)/rate).roundToLong().coerceAtLeast(0)
@@ -368,7 +376,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         effects?.contact(x,y,inner,contact)
         val now=SystemClock.uptimeMillis()
         val eventClock=clock(now)-(now-e.eventTime)*rate
-        if(seeking || eventClock<resumePoint)return true
+        if(seeking || eventClock<resumePoint || (loop!=null && eventClock<begin))return true
         val t=eventClock-(judge+offset)*rate
         advance(t)
         val n=hits.getOrNull(index)
@@ -387,6 +395,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         if(!paused)fps(now)
         val playhead=clock(now)
         val replay=playhead<resumePoint
+        val counting=loop!=null && !replay && playhead<begin
         if(!replay && replayPending && !paused && !seeking){
             replayPending=false
             android.util.Log.i("TaikoResume","at=$playhead score=$score combo=$combo miss=$miss bonus=$bonus")
@@ -396,7 +405,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             round++;rewind();invalidate();return
         }
         val t=if(auto)time else time-judge*rate
-        if(!paused && !seeking && !replay){
+        if(!paused && !seeking && !replay && !counting){
             advance(t)
             while(rollCursor<rollPlan.size && rollPlan[rollCursor].first<=time){
                 val note=rollPlan[rollCursor++].second
@@ -425,9 +434,9 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             timeLabel="${mmss(second)}  /  $totalTime"
         }
         text(timeLabel,w*.15f,h*.049f,.039f,violet)
-        text(if(loop==null)"$score" else "循环 $round   ·   $score",w*.15f,h*.135f,if(loop==null).075f else .049f,dark)
-        text("$combo 连击",w*.36f,h*.105f,.055f+.009f*pulse,red)
-        text(if(auto)"AUTO   Ⅱ" else if(assist)"连打  Ⅱ" else "暂停  Ⅱ",w*.918f,h*.102f,.048f,dark)
+        text(if(loop==null)"$score" else (if(english)"#$round   ·   $score" else "循环 $round   ·   $score"),w*.15f,h*.135f,if(loop==null).075f else .049f,dark)
+        text((if(english)"$combo Combo" else "$combo 连击"),w*.36f,h*.105f,.055f+.009f*pulse,red)
+        text(if(auto)"AUTO   Ⅱ" else if(assist)ui("连打  Ⅱ","Roll  Ⅱ") else ui("暂停  Ⅱ","Pause  Ⅱ"),w*.918f,h*.102f,.048f,dark)
         val cell=w*.0067f
         val left=w*.455f
         for(i in 0 until 50){
@@ -443,8 +452,8 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         }
         val mark=left+cell*arcade.clearAt/2
         box(mark-2,h*.024f,mark+2,h*.088f,dark)
-        text("魂 ${arcade.percent}%",w*.505f,h*.133f,.039f,if(arcade.cleared)coral else dark)
-        text(if(showStats)stats else if(conditions!=null)conditions.position else if(arcade.cleared)"通关" else "目标 ${arcade.clearAt}%",w*.69f,h*.132f,.035f,dark)
+        text((if(english)"Soul ${arcade.percent}%" else "魂 ${arcade.percent}%"),w*.505f,h*.133f,.039f,if(arcade.cleared)coral else dark)
+        text(if(showStats)stats else if(conditions!=null)conditions.position else if(arcade.cleared)ui("通关","Clear") else (if(english)"Goal ${arcade.clearAt}%" else "目标 ${arcade.clearAt}%"),w*.69f,h*.132f,.035f,dark)
         val y=h*.29f
         val line=w*.17f
         val r=min(h*.067f,w*.032f)
@@ -452,17 +461,17 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         val viewTime=time-visual*rate
         val laneSpeed=if(uniform)speed/rate else speed.toDouble()
         val half=max(1.5f,h*.0018f)
-        for(n in bars){
+        if(!counting)for(n in bars){
             if(!route.active(n))continue
             val x=line+((n.time-viewTime)*n.speed*w*laneSpeed).toFloat()
             if(x<line-r*1.35f || x>w+half)continue
             box(x-half,h*.16f,x+half,h*.42f,0x90e9e4ff.toInt())
         }
         dot(line,y,r*1.35f,cream);dot(line,y,r*1.23f,dark)
-        while(firstVisible<events.size && events[firstVisible].end<viewTime-200)firstVisible++
+        if(!counting)while(firstVisible<events.size && events[firstVisible].end<viewTime-200)firstVisible++
         c.save()
         c.clipRect(w*.112f,h*.16f,w,h*.42f)
-        for(i in events.lastIndex downTo firstVisible){
+        if(!counting)for(i in events.lastIndex downTo firstVisible){
             val n=events[i]
             if(!route.active(n) || n.end<viewTime-200)continue
             val x=line+((n.time-viewTime)*n.speed*w*laneSpeed).toFloat()
@@ -514,7 +523,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             c.restore()
         }
         // A fixed readout to the left of the lane, away from judgement effects.
-        val activeRoll=rolls.firstOrNull{route.active(it) && t>=it.time && t<it.end}
+        val activeRoll=if(counting)null else rolls.firstOrNull{route.active(it) && t>=it.time && t<it.end}
         val recent=lastRoll?.takeIf{t>=it.end && t-it.end<240}
         val counter=activeRoll?:recent
         if(chart.branches!=null && counter==null && !missed)text(when(route.path){0->"N";1->"E";else->"M"},w*.055f,y+h*.022f,.06f,gold)
@@ -547,6 +556,21 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         }
         effects?.draw(c,now,arcade.percent)
         if(!paused && !replay)conditions?.draw(c,w,h,good,ok,miss,bonus)
+        if(counting && !paused){
+            val seconds=((begin-playhead)/rate/1000).coerceIn(.001,3.0)
+            val number=ceil(seconds).toInt()
+            val phase=(seconds-number+1).toFloat()
+            val radius=h*.097f
+            val cx=w*.5f
+            ink.style=Paint.Style.STROKE
+            ink.strokeWidth=h*.009f
+            ink.color=0xff52496a.toInt()
+            c.drawCircle(cx,y,radius,ink)
+            ink.color=gold
+            c.drawArc(cx-radius,y-radius,cx+radius,y+radius,-90f,360f*phase,false,ink)
+            ink.style=Paint.Style.FILL
+            text(number.toString(),cx,y+h*.04f,.116f,cream)
+        }
         if(replay && !paused){
             val remaining=((resumePoint-playhead)/rate).coerceIn(0.0,2000.0)
             box(0f,h*.42f,w*(1-remaining.toFloat()/2000),h*.44f,gold)
@@ -566,9 +590,9 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             }
             card(.04f,.04f,.96f,.96f,0xff302957.toInt())
             text("Ⅱ   $score",w*.18f,h*.15f,.061f,cream)
-            text("$combo 连击     魂 ${arcade.percent}%",w*.48f,h*.145f,.048f,cream)
+            text((if(english)"$combo Combo     Soul ${arcade.percent}%" else "$combo 连击     魂 ${arcade.percent}%"),w*.48f,h*.145f,.048f,cream)
             text("★${chart.level}",w*.70f,h*.146f,.05f,courseColor(chart.difficulty().course))
-            text(if(auto)"AUTO" else if(host.examGauge!=null)"段位" else if(usedRate || pendingRate!=1.0)"练习" else "",w*.845f,h*.145f,.046f,cream)
+            text(if(auto)"AUTO" else if(host.examGauge!=null)ui("段位","Dan") else if(usedRate || pendingRate!=1.0)ui("练习","Practice") else "",w*.845f,h*.145f,.046f,cream)
             val current=playhead.toLong().coerceIn(0,durationMs)
             fun tx(ms:Long)=.1f+.8f*ms/durationMs
             card(.1f,.298f,.9f,.325f,0xff68599e.toInt())
@@ -581,7 +605,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             for(i in 0..2){
                 val x=.1f+i*.28f
                 val f=when(i){0->if(uniform)(speed-30f)/570f else (speed-.25f)/3.75f;1->music/100f;else->pendingRate.toFloat()-.5f}
-                val title=when(i){0->if(uniform)"同速 ${speed.toInt()} BPM" else "流速 %.2f×".format(speed);1->"音乐 $music%";else->if(host.examGauge!=null)"曲速固定" else "曲速 ${(pendingRate*100).roundToInt()}%"}
+                val title=when(i){0->if(uniform)(if(english)"Fixed ${speed.toInt()} BPM" else "同速 ${speed.toInt()} BPM") else ui("流速 %.2f×","Scroll %.2f×").format(speed);1->(if(english)"Music $music%" else "音乐 $music%");else->if(host.examGauge!=null)ui("曲速固定","Rate locked") else (if(english)"Rate ${(pendingRate*100).roundToInt()}%" else "曲速 ${(pendingRate*100).roundToInt()}%")}
                 text(title,w*(x+.12f),h*.49f,.046f,cream)
                 card(x,.566f,x+.24f,.59f,0xff665796.toInt())
                 card(x,.566f,x+.24f*f,.59f,blue)
@@ -591,16 +615,16 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
                 dot(w*(x+.24f*f),h*.578f,h*.029f,cream)
             }
             val loopTitle=when{
-                host.free->"重新选段"
-                host.examGauge!=null->"段位"
-                loop!=null && a==loop.first && b==loop.last ->"退出循环"
-                a==0L && b==durationMs -> "拖选 A–B"
-                else ->"循环 A–B"
+                host.free->ui("重新选段","Edit bars")
+                host.examGauge!=null->ui("段位","Dan")
+                loop!=null && a==loop.first && b==loop.last ->ui("退出循环","End loop")
+                a==0L && b==durationMs -> ui("拖选 A–B","Drag A–B")
+                else ->ui("循环 A–B","Loop A–B")
             }
             for(i in 0..3){
                 val x=.075f+i*.22f
                 card(x,.72f,x+.19f,.91f,when(i){3->coral;2->violet;else->0xff554988.toInt()})
-                text(when(i){0->"选曲";1->if(host.examGauge!=null)"重考" else "重开";2->loopTitle;else->"▶  继续"},w*(x+.095f),h*.836f,.052f,cream)
+                text(when(i){0->ui("选曲","Songs");1->if(host.examGauge!=null)ui("重考","Retry") else ui("重开","Restart");2->loopTitle;else->ui("▶  继续","▶  Resume")},w*(x+.095f),h*.836f,.052f,cream)
             }
             c.restore()
         }else invalidate()

@@ -6,7 +6,7 @@ import org.json.JSONObject
 data class Limit(val red:Int,val gold:Int)
 data class Rule(val type:String,val limits:List<Limit>){
     val upper get()=type=="Good" || type=="Miss"
-    val label get()=when(type){"Great"->"良";"Good"->"可";"Miss"->"不可";"Roll"->"连打";else->"击打"}
+    val label get()=when(type){"Great"->ui("良","Great");"Good"->ui("可","OK");"Miss"->ui("不可","Miss");"Roll"->ui("连打","Roll");else->ui("击打","Hits")}
     fun value(r:Results)=value(r.good,r.ok,r.miss,r.bonus)
     fun value(good:Int,ok:Int,miss:Int,bonus:Int)=when(type){
         "Great"->good
@@ -28,7 +28,7 @@ data class Rule(val type:String,val limits:List<Limit>){
         val values=if(scores.isEmpty())"" else if(limits.size==1)scores.sumOf{value(it)}.toString()
             else scores.joinToString("/"){value(it).toString()}
         return "$label  $values  $op "+limits.joinToString("/"){it.red.toString()}+
-            "    金 "+limits.joinToString("/"){it.gold.toString()}
+            ui("    金 ","    Gold  ")+limits.joinToString("/"){it.gold.toString()}
     }
 }
 data class ExamSong(val entry:Entry,val course:String,val hidden:Boolean=false)
@@ -48,16 +48,16 @@ fun readExams(files:List<File>,entries:List<Entry>,errors:MutableList<String>):L
             val songs=List(tracks.length()){i->
                 val o=tracks.getJSONObject(i)
                 val path=File(file.parentFile!!,o.getString("path").replace('\\','/')).normalize()
-                val e=byPath[fileKey(path.path)]?:error("找不到 ${path.name}")
+                val e=byPath[fileKey(path.path)]?:error((if(english)"Missing ${path.name}" else "找不到 ${path.name}"))
                 val c=courses[o.getInt("difficulty")]
-                require(e.levels.any{it.course==c}){"${path.name} 缺少指定难度"}
+                require(e.levels.any{it.course==c}){(if(english)"Missing difficulty in ${path.name}" else "${path.name} 缺少指定难度")}
                 ExamSong(e,c,o.optBoolean("isHidden"))
             }
             val rules=json.getJSONArray("conditions")
             val conditions=List(rules.length()){i->
                 val rule=rules.getJSONObject(i)
                 val type=rule.getString("type")
-                require(type in listOf("Good","Great","Roll","HitCount","Miss")){"未知条件 $type"}
+                require(type in listOf("Good","Great","Roll","HitCount","Miss")){(if(english)"Unknown rule: $type" else "未知条件 $type")}
                 val limits=rule.getJSONArray("threshold")
                 require(limits.length()==1 || limits.length()==songs.size)
                 Rule(type,List(limits.length()){j->limit(limits.getJSONObject(j))})

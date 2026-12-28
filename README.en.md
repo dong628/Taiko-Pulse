@@ -12,7 +12,7 @@ Taiko Pulse is an offline touchscreen rhythm game for Android phones and tablets
 
 ## Play your first song
 
-Wait for the library scan to finish, then tap the title screen. The interface is in Simplified Chinese. Choose **通常模式** and try the bundled original track **纸鸢 · Paper Kite** at ★2, ★4, ★5 or ★7. The menu and preview mixes follow the Oni chart. During play, the backing track leaves the drum hits to you.
+Wait for the library scan to finish, then tap the title screen. To switch from Simplified Chinese to English, tap the gear on the song screen and select **语言 · English**. Your choice is saved. Choose **通常模式** and try the bundled original track **纸鸢 · Paper Kite** at ★2, ★4, ★5 or ★7. The menu and preview mixes follow the Oni chart. During play, the backing track leaves the drum hits to you.
 
 | Mode | What you can do |
 | --- | --- |
@@ -23,6 +23,10 @@ Wait for the library scan to finish, then tap the title screen. The interface is
 - **Touch and calibration** — Edit pad size and position, switch between one drum, two drums and four zones, and calibrate the judgement and display offsets independently.
 - **Scroll and playback** — Scroll speed changes how fast notes move. Playback rate changes the tempo of both music and chart. Other modifiers include constant scroll, random colours, colour swap, small notes, autoplay and automatic rolls.
 - **Review mistakes** — Gold sections contain only perfect hits. Cyan indicates a partial hit and red indicates a miss. Drag in either direction, then tap **练习选段** to replay that passage with the same note arrangement and branch choices. Practice leaves personal records intact.
+
+## Practice count-in
+
+Play Along, results timeline selections, library loops and pause-screen A–B loops all start each round with a three-second countdown. The music leads into the selected passage with no notes or scoring. The countdown lasts three real seconds at every playback rate. If the song starts too close to the selection, silence fills the gap. Step drills start immediately.
 
 ## Add charts
 

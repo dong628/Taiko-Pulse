@@ -41,6 +41,20 @@ class PracticeCheck {
         check(s.notes().size()==1 && s.notes().get(0).getType()==5);
         s.select(2);
         check(s.getClip()==null && s.range().getFirst()==3000);
+        for(double rate:new double[]{.50,.75,.85,.9,1,1.1,1.25,1.5}){
+            for(double start:new double[]{-500,0,10,1500,3000,4750,65000}){
+                var lead=new PracticeLead(start,rate);
+                check(lead.getOrigin()>=0 && lead.getSilence()>=0);
+                check(Math.abs(lead.getSilence()+(start-lead.getOrigin())/rate-3000)<=.51);
+                if(start>=rate*3000)check(lead.getSilence()==0);
+            }
+        }
+        UiLanguageKt.setEnglish(true);
+        check(UiLanguageKt.iconLabel("设置").equals("Settings"));
+        check(UiLanguageKt.courseLabel("鬼").equals("Oni"));
+        check(DifficultyKt.difficulty(chart).getCourse().equals("鬼"));
+        UiLanguageKt.setEnglish(false);
+        check(UiLanguageKt.iconLabel("设置").equals("设置"));
         var clock=new PlaybackClock();
         clock.reset(0,0);
         double previous=0;
