@@ -4,6 +4,37 @@ import java.util.*;
 class PracticeCheck {
     static void check(boolean value){if(!value)throw new AssertionError();}
     public static void main(String[] args){
+        for(int beat=0;beat<16;beat++){
+            int t=beat*600+300;
+            Integer delta=PlaybackClockKt.fourthBeatDelta(t,600,beat-1,600);
+            if(beat%4==3){
+                check(delta==0);
+                check(PlaybackClockKt.fourthBeatDelta(t-31,600,beat-4,2369)==-31);
+                check(PlaybackClockKt.fourthBeatDelta(t+29,600,beat-4,2429)==29);
+                check(PlaybackClockKt.fourthBeatDelta(t+75,600,beat,75)==null);
+                check(PlaybackClockKt.fourthBeatDelta(t+270,600,beat-4,2670)==null);
+            }else check(delta==null);
+        }
+        var variable=Tja.INSTANCE.parse("""
+            BPM:157.5
+            COURSE:3
+            LEVEL:8
+            #START
+            #SCROLL 2
+            1000,
+            #BPMCHANGE 210
+            #SCROLL 0.5
+            5008,
+            #END
+            """.getBytes()).getCharts().get(0);
+        check(variable.getBaseBpm()==157.5);
+        check(new PracticeSheet(variable).getChart().getBaseBpm()==157.5);
+        for(var note:variable.getNotes()){
+            check(variable.scrollSpeed(note,true)==157.5/240000);
+            check(variable.scrollSpeed(note,false)==note.getSpeed());
+        }
+        check(variable.getNotes().stream().anyMatch(n->n.getSpeed()==315./240000));
+        check(variable.getNotes().stream().anyMatch(n->n.getSpeed()==105./240000));
         String tja="""
             BPM:120
             COURSE:3
@@ -74,6 +105,17 @@ class PracticeCheck {
         check(DifficultyKt.difficulty(chart).getCourse().equals("鬼"));
         UiLanguageKt.setEnglish(false);
         check(UiLanguageKt.iconLabel("设置").equals("设置"));
+        var taps=new PauseTaps();
+        check(!taps.tap(1000) && !taps.tap(1451) && taps.tap(1651));
+        check(!taps.armed(1700) && !taps.tap(1800));
+        taps.clear();
+        check(!taps.tap(1850));
+        var stats=new PlayerStats();
+        for(int tier=0;tier<=3;tier++)stats.add(new Difficulty("鬼","8"),tier);
+        stats.add(new Difficulty("裏","8"),3);
+        var oni=stats.getByCourse().get("鬼");
+        check(oni.getTotal()==4 && oni.getClear()==3 && oni.getFc()==2 && oni.getAp()==1);
+        check(stats.getTotal().getAp()==2 && stats.getByLevel().size()==2);
         var clock=new PlaybackClock();
         clock.reset(0,0);
         double previous=0;
@@ -81,7 +123,8 @@ class PracticeCheck {
             double before=clock.at(t);
             if(t%50==0)clock.sync(t,t-55.);
             double current=clock.at(t);
-            check(before==current && current-previous>.87 && current-previous<1.13);
+            check(before==current && current-previous>.9599 && current-previous<1.0401);
+            if(t<=250)check(current==t);
             previous=current;
         }
         check(Math.abs(clock.at(2000)-1945)<1);

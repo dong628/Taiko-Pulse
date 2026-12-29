@@ -3,6 +3,14 @@ package dev.taiko.app
 import java.io.File
 import org.json.JSONObject
 
+// Good and Miss thresholds in dan.json are exclusive. The displayed maximum is inclusive.
+fun targetLabel(bounds:List<Int>,upper:Boolean,percent:Boolean=false):String{
+    val numbers=bounds.joinToString("/") { (if(upper)it-1 else it).toString() }
+    val unit=if(percent)"%" else ""
+    return if(english)(if(upper)"At most " else "At least ")+numbers+unit
+        else numbers+unit+if(upper)"以内" else "以上"
+}
+
 data class Limit(val red:Int,val gold:Int)
 data class Rule(val type:String,val limits:List<Limit>){
     val upper get()=type=="Good" || type=="Miss"
@@ -23,13 +31,7 @@ data class Rule(val type:String,val limits:List<Limit>){
             if(upper)n<bound else n>=bound
         }
     }
-    fun display(scores:List<Results>):String{
-        val op=if(upper)"<" else "≥"
-        val values=if(scores.isEmpty())"" else if(limits.size==1)scores.sumOf{value(it)}.toString()
-            else scores.joinToString("/"){value(it).toString()}
-        return "$label  $values  $op "+limits.joinToString("/"){it.red.toString()}+
-            ui("    金 ","    Gold  ")+limits.joinToString("/"){it.gold.toString()}
-    }
+
 }
 data class ExamSong(val entry:Entry,val course:String,val hidden:Boolean=false)
 data class Exam(val title:String,val index:Int,val songs:List<ExamSong>,val gauge:Limit,val rules:List<Rule>){

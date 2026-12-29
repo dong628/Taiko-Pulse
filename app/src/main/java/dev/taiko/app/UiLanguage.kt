@@ -28,6 +28,17 @@ internal fun iconLabel(key:String)=if(!english)key else when(key){
     "翻转"->"Swap"
     "随机"->"Random"
     "自动连打"->"Auto roll"
+    "流速"->"Scroll"
+    "曲速"->"Rate"
     "同速"->"Constant"
     else->key
+}
+
+internal fun fullCourse(course:String)=if(english)courseLabel(course) else when(course){
+    "简"->"简单"
+    "普"->"普通"
+    "难"->"困难"
+    "鬼"->"魔王"
+    "裏"->"里魔王"
+    else->course
 }

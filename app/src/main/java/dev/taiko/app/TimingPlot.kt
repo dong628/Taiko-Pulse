@@ -17,7 +17,6 @@ class SectionBar(context:Context,private val performance:Performance):View(conte
     private var cursor=-1
     private var dragging=false
     private var counts=totals
-    var onSelection:(LongRange?)->Unit={}
     private val first get()=minOf(anchor,cursor)
     private val last get()=maxOf(anchor,cursor)
     var reveal=1f
@@ -43,7 +42,6 @@ class SectionBar(context:Context,private val performance:Performance):View(conte
         }
         cursor=if(anchor<0)-1 else index
         counts=if(anchor<0)totals else performance.counts(first,last)
-        onSelection(if(anchor<0)null else performance.span(first,last))
         invalidate()
         return true
     }

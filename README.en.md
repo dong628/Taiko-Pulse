@@ -6,9 +6,9 @@
 
 [简体中文](README.md) · **English** · [Detailed notes in Chinese](docs/guide.zh-CN.md)
 
-Taiko Pulse is an offline touchscreen rhythm game for Android phones and tablets. Play your own TJA charts in landscape mode, drag across a difficult passage on the results timeline, and jump straight into a practice loop.
+Taiko Pulse is an offline touchscreen rhythm game for Android phones and tablets. Play your own TJA charts in landscape mode, review difficult passages on the results timeline, and loop measures in Free Practice.
 
-**Android 10+** · Kotlin / Canvas / C++ · Development version `1.1.0-dev` · [MITNC-1.1](LICENSE)
+**Android 10+** · Kotlin / Canvas / C++ · [Download v1.1.0 APK](https://github.com/dong628/Taiko-Pulse/releases/download/v1.1.0/Taiko-Pulse-v1.1.0.apk) · [MITNC-1.1](LICENSE)
 
 ## Play your first song
 
@@ -20,24 +20,31 @@ Wait for the library scan to finish, then tap the title screen. To switch from S
 | 自由练习 · Free practice | Select measures on a chart overview. Loop them with music or step through one hit at a time without music, using even spacing or the original spacing. |
 | 段位道场 · Dan challenges | Play a local course defined by a valid `dan.json`. The lane shows cumulative and per-song targets. Your soul gauge carries over across five-second breaks. Bring your own course pack. |
 
-- **Touch and calibration** — Edit pad size and position, switch between one drum, two drums and four zones, and calibrate the judgement and display offsets independently.
-- **Scroll and playback** — Scroll speed changes how fast notes move. Playback rate changes the tempo of both music and chart. Other modifiers include constant scroll, random colours, colour swap, small notes, autoplay and automatic rolls.
-- **Review mistakes** — Gold sections contain only perfect hits. Cyan indicates a partial hit and red indicates a miss. Drag in either direction, then tap **练习选段** to replay that passage with the same note arrangement and branch choices. Practice leaves personal records intact.
+- **Library** — Tap Sort/Filter or swipe left from the right edge to sort and filter the list. Changes take effect immediately. The selected song and all its charts remain available on the left.
+- **Touch and calibration** — Edit pad size and position, switch between one drum, two drums and four zones, and tap the center on beat four for four bars to calibrate judgement. Adjust the display offset manually.
+- **Scroll and playback** — Scroll speed changes how fast notes move. Playback rate changes the tempo of both music and chart. Tap the speed icons in MOD to cycle through presets or hold to step back. Constant scroll uses the TJA header BPM and your scroll multiplier. Other modifiers include random colours, colour swap, small notes, autoplay and automatic rolls.
+- **Review mistakes** — Gold sections contain only perfect hits. Cyan indicates a partial hit and red indicates a miss. Drag in either direction to inspect the judgement counts for that passage. Practice leaves personal records intact.
 
 ## Practice count-in
 
-Play Along, results timeline selections, library loops and pause-screen A–B loops all start each round with a three-second countdown. Music fades in over half a second with no notes or scoring during the countdown. Notes then enter from the right. Travel time is added separately so the first hit stays on beat. The countdown lasts three real seconds at every playback rate. If the song starts too close to the selection, silence fills the gap. Step drills start immediately.
+Play Along starts each round with a three-second countdown. Music fades in over half a second with no notes or scoring during the countdown. Notes then enter from the right. Travel time is added separately so the first hit stays on beat. The countdown lasts three real seconds at every playback rate. If the song starts too close to the selection, silence fills the gap. Step drills start immediately.
+
+## Local profile and pause
+
+Tap the player name on the mode screen or open **Settings → Profile · Stats**. Choose a local name and equip an earned Dan badge. The profile counts unique charts in the current library by difficulty. Tap a difficulty for a breakdown by stars. AP counts toward FC, and FC counts toward clears.
+
+Double-tap Pause within 450 ms for **Exit**, **Restart** or **Resume**. Switching apps pauses play automatically. Set rates before starting a song.
 
 ## Add charts
 
-Use **导入** on the song screen to select a `.tja` file and its audio together, or choose a ZIP containing a single chart and its audio. Check that the relative path in `WAVE` matches the audio filename. For larger libraries, launch the app once, then copy an extracted folder over ADB.
+Use **Import songs** in Settings to select a `.tja` file and its audio together, or choose a ZIP containing a single chart and its audio. Check that the relative path in `WAVE` matches the audio filename. For larger libraries, launch the app once, then copy an extracted folder over ADB.
 
 ```bash
 adb shell mkdir -p /sdcard/Android/data/dev.taiko.app/files/Songs
 adb push "/path/to/MyPack" /sdcard/Android/data/dev.taiko.app/files/Songs/
 ```
 
-Refresh the library or restart the app. Taiko Pulse reads `box.def`, `dan.def`, `order.def` and the TJA `GENRE` field. Preserve folder structure so course references still resolve. Only the original level ships with the repository. Use charts and audio you have permission to use.
+Restart the app to update the library. Taiko Pulse reads `box.def`, `dan.def`, `order.def` and the TJA `GENRE` field. Preserve folder structure so course references still resolve. Only the original level ships with the repository. Use charts and audio you have permission to use.
 
 **Keep a backup.** Uninstalling can remove your songs, records and calibration. An APK signed with a different key cannot update an existing installation in place.
 

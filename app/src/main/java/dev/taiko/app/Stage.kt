@@ -6,7 +6,7 @@ import android.view.*
 import kotlin.math.*
 
 class Stage(private val host:MainActivity,private val source:Chart,private val player:StageAudio,
-            private val auto:Boolean,private var rate:Double,private val loop:LongRange?):View(host){
+            private val auto:Boolean,private val rate:Double,private val loop:LongRange?):View(host){
     private val rainbow=IntArray(50){Color.HSVToColor(floatArrayOf(it*7.2f,.75f,.96f))}
     private val route=Route(source.branches,1.0)
     private val scoring=Arcade(source)
@@ -14,9 +14,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
     private val conditions=host.examBars()
     // Keep every note, branch and scoring cursor in source milliseconds.
     // Only wall-clock durations and real-time judgement windows scale with playback.
-    var usedRate=rate!=1.0
-        private set
-    private var pendingRate=rate
+    val usedRate=rate!=1.0
     private var resumePoint=Double.NEGATIVE_INFINITY
     private var replayPending=false
     private var frozen=0.0
@@ -31,11 +29,11 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
     private var round=1
     private var seeking=false
     private val uniform=host.examGauge==null && host.opt("mod.uniform")==1
-    // In uniform mode the slider is expressed in BPM. Normalize the chart once.
+    // Normalize all paths and bar lines to the TJA header tempo before applying the scroll multiplier.
     private val chart=source.copy(notes=(source.notes+source.branches?.other.orEmpty()).sortedBy{it.time}.mapNotNull{
         if(loop!=null && (it.end<loop.first || (it.type>=5 && it.end==loop.first.toDouble()) || it.time>=loop.last))null
         else it.copy(time=if(loop==null)it.time else max(begin,it.time),
-            end=if(loop==null)it.end else min(limit,it.end),speed=if(uniform)1.0/240000 else it.speed)
+            end=if(loop==null)it.end else min(limit,it.end),speed=source.scrollSpeed(it,uniform))
     })
     private val histogram=IntArray(21)
     private val effects=if(host.motion())StageEffects() else null
@@ -96,7 +94,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
 
     private val judge=host.opt("judge")
     private val visual=host.opt("visual")
-    private var speed=if(uniform)host.opt("mod.bpm",180).toFloat() else host.opt("speed",100)/100f
+    private val speed=host.opt("speed",100)/100f
     private val events=chart.notes.filter{it.type!=-1}
     private val bars=chart.notes.filter{it.type==-1}
     private val hits=events.filter{it.type in 1..4}
@@ -118,7 +116,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
     private var dead=false
     private var started=false
     private var ended=0L
-    private var base=SystemClock.uptimeMillis()+max(1500L,1500L-((chart.notes.firstOrNull()?.time?:0.0)/rate).toLong())
+    private var base=0L
     private var pauseAt=0L
     private var lastRoll:Note?=null
     private var taps=0
@@ -133,8 +131,43 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
     private val h get()=height.toFloat()
 
 
+    private val modNames=buildList{
+        if(uniform)add("同速")
+        if(speed!=1f)add("流速")
+        if(usedRate)add("曲速")
+        if(conditions==null){
+            if(host.opt("mod.small")==1)add("小音符")
+            when(host.opt("mod.mode")){1->add("翻转");2->add("随机")}
+        }
+        if(auto)add("自动")
+        if(assist)add("自动连打")
+    }
+    private var modStrip:Bitmap?=null
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){
+        if(modNames.isEmpty() || h==0)return
+        val size=(h*.06f).roundToInt().coerceAtLeast(4)
+        modStrip=Bitmap.createBitmap(modNames.size*size,size,Bitmap.Config.ARGB_8888).also{image->
+            val canvas=Canvas(image)
+            canvas.drawRoundRect(0f,0f,image.width.toFloat(),size.toFloat(),size*.24f,size*.24f,Paint().apply{color=dark})
+            modNames.forEachIndexed{i,name->
+                val inset=size/10
+                Mark(name,Color.WHITE).apply{
+                    setBounds(i*size+inset,inset,(i+1)*size-inset,size-inset)
+                    draw(canvas)
+                }
+            }
+        }
+    }
     override fun onAttachedToWindow(){
         super.onAttachedToWindow()
+        if(loop!=null)rewind() else {
+            val entry=PracticeLead(0.0,rate,events,laneSpeed,offset+visual).entry
+            // Extremely slow scroll effects later in a file must not create minutes of silence.
+            val opening=min(0.0,(events.firstOrNull()?.time?:0.0)/rate)
+            val runUp=(-entry/rate).coerceIn(1500.0,6000.0-opening)
+            base=SystemClock.uptimeMillis()+ceil(runUp).toLong()+100
+            if(auto || assist)post(audioTick)
+        }
         val screen=display ?: return
         val target=screen.supportedModes.filter{
             it.physicalWidth==screen.mode.physicalWidth && it.physicalHeight==screen.mode.physicalHeight
@@ -143,7 +176,6 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             preferredDisplayModeId=target.modeId
             preferredRefreshRate=target.refreshRate
         }
-        if(loop!=null)rewind() else if(auto || assist)post(audioTick)
     }
     override fun onDetachedFromWindow(){
         host.window.attributes=host.window.attributes.apply{
@@ -207,17 +239,12 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         !started->originMs+(now-base)*rate
         else->synced.at(now)*rate
     }
-    // Keep the actual randomized notes and resolved branches for result practice.
-    fun playedChart():Chart{
-        val branches=source.branches?:return source
-        val played=(source.notes+branches.other).filter{route.active(it)}.sortedBy{it.time}
-        return source.copy(notes=played,branches=null)
-    }
     fun close(){
         dead=true;removeCallbacks(audioTick);player.release();sound.release()
     }
     fun pause(){
         if(dead||paused)return
+        pauseTaps.clear()
         sound.pause();removeCallbacks(audioTick)
         pauseAt=SystemClock.uptimeMillis();frozen=clock(pauseAt);paused=true
         if(started && ended==0L)player.pause()
@@ -226,8 +253,6 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
     private fun resume(){
         fpsStart=0L;frames=0;longest=0
         sound.resume();paused=false
-        rate=pendingRate
-        usedRate=usedRate || rate!=1.0
         if(loop!=null && frozen<begin && !resumePoint.isFinite() && !seeking){
             rewind()
         }else if(!seeking && (started || resumePoint.isFinite()) && ended==0L){
@@ -296,74 +321,32 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
     private val totalTime=mmss(durationMs/1000)
     private var shownSecond=-1L
     private var timeLabel=""
-    private var a=loop?.first?:0L
-    private var b=loop?.last?:durationMs
-    private var drag=-1
-    private var origin=0L
-    private var music=host.opt("musicVolume",65)
-    private fun at(x:Float)=(((x/w-.1f)/.8f).coerceIn(0f,1f)*durationMs).roundToLong()
-    private fun stamp(ms:Long)="%d:%02d.%d".format(ms/60000,ms/1000%60,ms/100%10)
+    private val pauseTaps=PauseTaps()
+    fun requestPause(now:Long=SystemClock.uptimeMillis()){
+        if(paused || dead)return
+        if(pauseTaps.tap(now))pause()
+        invalidate()
+    }
+    private var pressed=-1
     private fun pausedTouch(e:MotionEvent){
         val x=e.x/w
-        val y=e.y/h
-        val point=at(e.x)
-        if(e.actionMasked==MotionEvent.ACTION_DOWN){
-            drag=-1
-            when{
-                y in .216f.. .39f && durationMs>=1000 && !host.free && host.examGauge==null -> {
-                    origin=point
-                    val threshold=durationMs*.035
-                    drag=when{
-                        abs(point-a)<threshold && abs(point-a)<=abs(point-b)->3
-                        abs(point-b)<threshold->4
-                        else->5
-                    }
-                }
-                y in .42f.. .65f && x in .075f.. .925f ->drag=when{
-                    x<.36f->0
-                    x<.64f->1
-                    else->if(host.examGauge==null)2 else -1
-                }
-                y in .72f.. .91f ->{
+        val button=if(e.y/h !in .39f.. .61f)-1 else when(x){
+            in .15f.. .37f->0
+            in .39f.. .61f->1
+            in .63f.. .85f->2
+            else->-1
+        }
+        when(e.actionMasked){
+            MotionEvent.ACTION_DOWN->pressed=button
+            MotionEvent.ACTION_CANCEL->pressed=-1
+            MotionEvent.ACTION_UP->{
+                val action=pressed
+                pressed=-1
+                if(action>=0 && button==action){
                     host.click()
-                    when(x){
-                        in .075f.. .265f->if(host.free)host.leavePractice() else host.quit()
-                        in .295f.. .485f->host.restart()
-                        in .515f.. .705f->if(host.free)host.quit() else if(loop!=null && a==loop.first && b==loop.last)host.practice(0,0)
-                            else if(a!=0L || b!=durationMs)host.practice(a,b)
-                        in .735f.. .925f->resume()
-                    }
-                    return
+                    when(action){0->host.quit();1->host.restart();2->resume()}
                 }
             }
-        }
-        if(e.actionMasked==MotionEvent.ACTION_CANCEL){
-            if(drag==2)pendingRate=host.rates[host.opt("mod.rate")]/100.0
-            drag=-1;invalidate();return
-        }
-        if(drag<0 || e.actionMasked !in 0..2)return
-        if(drag in 0..2){
-            val fraction=((x-(.1f+.28f*drag))/.24f).coerceIn(0f,1f)
-            when(drag){
-                0->speed=if(uniform)(30+570*fraction).roundToInt().toFloat() else (5+75*fraction).roundToInt()/20f
-                1->{music=(100*fraction).roundToInt();player.setVolume(music/100f)}
-                2->pendingRate=host.rates.minBy{abs(it-(50+100*fraction))}/100.0
-            }
-        }else when(drag){
-            3->a=min(point,b-1000)
-            4->b=max(point,a+1000)
-            5->{
-                a=min(point,origin).coerceAtMost(durationMs-1000)
-                b=max(max(point,origin),a+1000)
-            }
-        }
-        if(e.actionMasked==MotionEvent.ACTION_UP){
-            when(drag){
-                0->if(uniform)host.setOpt("mod.bpm",speed.toInt()) else host.setOpt("speed",(speed*100).roundToInt())
-                1->host.setOpt("musicVolume",music)
-                2->host.setRate((pendingRate*100).roundToInt())
-            }
-            drag=-1
         }
         invalidate()
     }
@@ -372,7 +355,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         if(paused){pausedTouch(e);return true}
         if(e.actionMasked !in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_POINTER_DOWN))return true
         val x=e.getX(e.actionIndex);val y=e.getY(e.actionIndex)
-        if(y<h*.19f && x>w*.8f){host.click();pause();return true}
+        if(y<h*.19f && x>w*.8f){host.click();requestPause(e.eventTime);return true}
         if(auto)return true
         val inner=pads.red(x,y,w,h)
         fx=x;fy=y;sound.play(inner);contact=SystemClock.uptimeMillis();contactRed=inner
@@ -439,7 +422,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         text(timeLabel,w*.15f,h*.049f,.039f,violet)
         text(if(loop==null)"$score" else (if(english)"#$round   ·   $score" else "循环 $round   ·   $score"),w*.15f,h*.135f,if(loop==null).075f else .049f,dark)
         text((if(english)"$combo Combo" else "$combo 连击"),w*.36f,h*.105f,.055f+.009f*pulse,red)
-        text(if(auto)"AUTO   Ⅱ" else if(assist)ui("连打  Ⅱ","Roll  Ⅱ") else ui("暂停  Ⅱ","Pause  Ⅱ"),w*.918f,h*.102f,.048f,dark)
+        text(if(pauseTaps.armed(now))ui("再按一次","Tap again") else if(auto)"AUTO   Ⅱ" else if(assist)ui("连打  Ⅱ","Roll  Ⅱ") else ui("暂停  Ⅱ","Pause  Ⅱ"),w*.914f,h*.102f,if(pauseTaps.armed(now)).036f else .048f,if(pauseTaps.armed(now))coral else dark)
         val cell=w*.0067f
         val left=w*.455f
         for(i in 0 until 50){
@@ -494,6 +477,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         }
         c.restore()
         pads.draw(c,w,h)
+        if(!paused && !replay)modStrip?.let{c.drawBitmap(it,w*.016f,h*(if(conditions==null).452f else .582f),null)}
         val tapAge=(now-(if(auto)cueTime else contact))/180f
         if(effects==null && tapAge in 0f..1f){
             val center=if(auto)drumX(w*.25f) else fx
@@ -588,46 +572,14 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             c.save()
             val k=1f-.08f*(1-t)*(1-t)
             c.scale(k,k,w*.5f,h*.5f)
-            fun card(x:Float,y0:Float,x2:Float,y2:Float,color:Int){
-                ink.color=color;c.drawRoundRect(w*x,h*y0,w*x2,h*y2,h*.04f,h*.04f,ink)
-            }
-            card(.04f,.04f,.96f,.96f,0xff302957.toInt())
-            text("Ⅱ   $score",w*.18f,h*.15f,.061f,cream)
-            text((if(english)"$combo Combo     Soul ${arcade.percent}%" else "$combo 连击     魂 ${arcade.percent}%"),w*.48f,h*.145f,.048f,cream)
-            text("★${chart.level}",w*.70f,h*.146f,.05f,courseColor(chart.difficulty().course))
-            text(if(auto)"AUTO" else if(host.examGauge!=null)ui("段位","Dan") else if(usedRate || pendingRate!=1.0)ui("练习","Practice") else "",w*.845f,h*.145f,.046f,cream)
-            val current=playhead.toLong().coerceIn(0,durationMs)
-            fun tx(ms:Long)=.1f+.8f*ms/durationMs
-            card(.1f,.298f,.9f,.325f,0xff68599e.toInt())
-            card(tx(a),.298f,tx(b),.325f,gold)
-            dot(w*tx(a),h*.312f,h*.031f,gold);dot(w*tx(b),h*.312f,h*.031f,gold)
-            box(w*tx(current)-3,h*.27f,w*tx(current)+3,h*.355f,cream)
-            text("A  ${stamp(a)}",w*.18f,h*.25f,.043f,gold)
-            text(stamp(current),w*.5f,h*.25f,.043f,cream)
-            text("B  ${stamp(b)}",w*.82f,h*.25f,.043f,gold)
             for(i in 0..2){
-                val x=.1f+i*.28f
-                val f=when(i){0->if(uniform)(speed-30f)/570f else (speed-.25f)/3.75f;1->music/100f;else->pendingRate.toFloat()-.5f}
-                val title=when(i){0->if(uniform)(if(english)"Fixed ${speed.toInt()} BPM" else "同速 ${speed.toInt()} BPM") else ui("流速 %.2f×","Scroll %.2f×").format(speed);1->(if(english)"Music $music%" else "音乐 $music%");else->if(host.examGauge!=null)ui("曲速固定","Rate locked") else (if(english)"Rate ${(pendingRate*100).roundToInt()}%" else "曲速 ${(pendingRate*100).roundToInt()}%")}
-                text(title,w*(x+.12f),h*.49f,.046f,cream)
-                card(x,.566f,x+.24f,.59f,0xff665796.toInt())
-                card(x,.566f,x+.24f*f,.59f,blue)
-                if(i==2)for(value in host.rates){
-                    dot(w*(x+.24f*(value-50)/100),h*.578f,h*.008f,if(value==100)gold else cream)
-                }
-                dot(w*(x+.24f*f),h*.578f,h*.029f,cream)
-            }
-            val loopTitle=when{
-                host.free->ui("重新选段","Edit bars")
-                host.examGauge!=null->ui("段位","Dan")
-                loop!=null && a==loop.first && b==loop.last ->ui("退出循环","End loop")
-                a==0L && b==durationMs -> ui("拖选 A–B","Drag A–B")
-                else ->ui("循环 A–B","Loop A–B")
-            }
-            for(i in 0..3){
-                val x=.075f+i*.22f
-                card(x,.72f,x+.19f,.91f,when(i){3->coral;2->violet;else->0xff554988.toInt()})
-                text(when(i){0->ui("选曲","Songs");1->if(host.examGauge!=null)ui("重考","Retry") else ui("重开","Restart");2->loopTitle;else->ui("▶  继续","▶  Resume")},w*(x+.095f),h*.836f,.052f,cream)
+                val x=w*(.26f+i*.24f)
+                c.save()
+                if(pressed==i)c.scale(.94f,.94f,x,h*.5f)
+                ink.color=when(i){0->0xff46396d.toInt();1->violet;else->coral}
+                c.drawRoundRect(x-w*.11f,h*.39f,x+w*.11f,h*.61f,h*.08f,h*.08f,ink)
+                text(when(i){0->ui("退出","Exit");1->ui("重开","Restart");else->ui("▶  继续","▶  Resume")},x,h*.52f,.056f,cream)
+                c.restore()
             }
             c.restore()
         }else invalidate()

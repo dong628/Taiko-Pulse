@@ -161,6 +161,13 @@ class Mark(private val kind:String,private val ink:Int):android.graphics.drawabl
                 p.color=plum;for(i in 0..2)c.drawCircle(8f+8*i,21.5f,1.8f,p)
                 p.style=Paint.Style.STROKE;p.color=ink
             }
+            "流速"->{
+                line(4,8,12,16,4,24);line(12,8,20,16,12,24);line(20,8,28,16,20,24)
+            }
+            "曲速"->{
+                c.drawCircle(16f,16f,13f,p)
+                line(13,10,22,16,13,22,13,10)
+            }
             "同速"->{
                 line(2,7,26,7,23,4);line(26,7,23,10)
                 line(2,25,26,25,23,22);line(26,25,23,28)

@@ -15,7 +15,8 @@ class ExamBars(plan:Exam,previous:List<Results>){
         val total=rule.limits.size==1
         val limit=rule.limits[if(total)0 else previous.size]
         val base=if(total)previous.sumOf{rule.value(it)} else 0
-        val target=(if(rule.upper)"< " else "≥ ")+limit.red+ui("   金 ","   G  ")+limit.gold
+        val target=targetLabel(listOf(limit.red),rule.upper)+ui("  金 ","  G ")+
+            targetLabel(listOf(limit.gold),rule.upper)
         val name=(if(total)ui("总 ","All  ") else ui("本曲 ","Song  "))+rule.label
         var last=-1
         var digits=""
@@ -45,15 +46,16 @@ class ExamBars(plan:Exam,previous:List<Results>){
             c.drawRoundRect(x,y,end,y+h*.106f,r,r,ink)
             val left=x+r
             val right=end-r
-            ink.textSize=min(h*.036f,pitch*(if(english).052f else .061f))
+            ink.textSize=min(h*.036f,pitch*(if(english).045f else .052f))
             ink.textAlign=Paint.Align.LEFT
             ink.color=Color.WHITE
             c.drawText(m.name,left,y+h*.046f,ink)
             ink.textAlign=Paint.Align.CENTER
             ink.color=tint
-            c.drawText(m.digits,x+pitch*.42f,y+h*.046f,ink)
+            c.drawText(m.digits,x+pitch*.31f,y+h*.046f,ink)
             ink.textAlign=Paint.Align.RIGHT
-            ink.textSize*=.86f
+            ink.textSize*=.92f
+            ink.textSize*=min(1f,pitch*.54f/ink.measureText(m.target).coerceAtLeast(1f))
             ink.color=amber
             c.drawText(m.target,right,y+h*.046f,ink)
             val top=y+h*.065f

@@ -8,7 +8,9 @@ class Pads(private val host:MainActivity){
     val layout=host.opt("layout")
     val centers=if(layout==0) floatArrayOf(.25f,.75f) else floatArrayOf(.5f)
     val heights=FloatArray(centers.size){.77f}
-    var ratio=host.opt("ratio",62)/100f
+    val maxRatio=if(layout==1)1.35f else .9f
+    private val ratioKey=if(layout==1)"singleRatio" else "ratio"
+    var ratio=host.opt(ratioKey,host.opt("ratio",62))/100f
     private val defaults=centers.copyOf()
     private val key="pad$layout"
     init{
@@ -24,7 +26,7 @@ class Pads(private val host:MainActivity){
             edit.putInt("$key.x$i",(centers[i]*1000).roundToInt())
             edit.putInt("$key.y$i",(heights[i]*1000).roundToInt())
         }
-        edit.putInt("ratio",(ratio*100).roundToInt()).apply()
+        edit.putInt(ratioKey,(ratio*100).roundToInt()).apply()
     }
     fun radius(w:Float,h:Float)=min(h*.26f,if(layout==0)w*.22f else w*.45f)*ratio
     fun red(x:Float,y:Float,w:Float,h:Float):Boolean{
@@ -36,6 +38,7 @@ class Pads(private val host:MainActivity){
     private lateinit var sea:Shader
     private lateinit var skin:Shader
     fun draw(c:Canvas,w:Float,h:Float){
+        c.save();c.clipRect(0f,h*.44f,w,h)
         val p=paint
         if(oldH!=h){
             oldH=h
@@ -57,6 +60,7 @@ class Pads(private val host:MainActivity){
             c.drawRoundRect(x-r-5,y-r-5,x+r+5,h+r+5,r+5,r+5,p)
             p.shader=skin;c.drawRoundRect(x-r,y-r,x+r,h+r,r,r,p);p.shader=null
         }
+        c.restore()
     }
 }
 
@@ -90,7 +94,7 @@ class EditPads(val host:MainActivity):View(host){
             (if(pads.layout==2)ui("分区","Zones") else ui("位置","Position"))+(if(english)"   /   Don ${(pads.ratio*100).roundToInt()}%" else "   /   咚 ${(pads.ratio*100).roundToInt()}%"),w/2,h*.26f,pen)
         if(!test){
             pen.strokeWidth=h*.012f;c.drawLine(w*.14f,h*.35f,w*.86f,h*.35f,pen)
-            pen.color=0xffffca50.toInt();c.drawCircle(w*(.14f+.72f*(pads.ratio-.25f)/.65f),h*.35f,h*.042f,pen)
+            pen.color=0xffffca50.toInt();c.drawCircle(w*(.14f+.72f*(pads.ratio-.25f)/(pads.maxRatio-.25f)),h*.35f,h*.042f,pen)
         }
     }
     override fun onTouchEvent(e:MotionEvent):Boolean{
@@ -114,7 +118,7 @@ class EditPads(val host:MainActivity):View(host){
         }
         if(test && (e.actionMasked==0 || e.actionMasked==5))drums.play(pads.red(x,y,w,h))
         if(!test && (e.actionMasked==0 || e.actionMasked==2)){
-            if(target==-2)pads.ratio=(.25f+.65f*(x/w-.14f)/.72f).coerceIn(.25f,.9f)
+            if(target==-2)pads.ratio=(.25f+(pads.maxRatio-.25f)*(x/w-.14f)/.72f).coerceIn(.25f,pads.maxRatio)
             if(target>=0){
                 pads.centers[target]=if(pads.layout==1)(x/w+dx).coerceIn(.12f,.88f)
                     else (x/w+dx).coerceIn(.11f+target*.5f,.39f+target*.5f)

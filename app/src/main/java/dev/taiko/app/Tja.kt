@@ -4,7 +4,10 @@ data class Tempo(val time:Double,val bpm:Double)
 data class Note @JvmOverloads constructor(val time:Double,val type:Int,val speed:Double,val fever:Boolean,
                 var end:Double=time,val target:Int=0,val fork:Int=-1,val path:Int=0,
                 val tempos:MutableList<Tempo>?=null)
-data class Chart @JvmOverloads constructor(val name:String,val level:String,val notes:List<Note>,val duration:Double,val branches:Branches?=null,val measures:List<Double> = emptyList())
+data class Chart @JvmOverloads constructor(val name:String,val level:String,val notes:List<Note>,val duration:Double,val branches:Branches?=null,val measures:List<Double> = emptyList(),
+    val baseBpm:Double=120.0){
+    fun scrollSpeed(note:Note,uniform:Boolean)=if(uniform)baseBpm/240000.0 else note.speed
+}
 data class Song(val title:String,val wave:String,val charts:List<Chart>,val demoMs:Long=0)
 
 object Tja {
@@ -89,7 +92,9 @@ object Tja {
                        sections:MutableList<Double> = mutableListOf()):Chart {
         var fork=-1
         var previous=Double.NEGATIVE_INFINITY
-        var bpm=f.getValue("BPM").toDouble()
+        val baseBpm=f.getValue("BPM").toDouble()
+        require(baseBpm.isFinite() && baseBpm>0)
+        var bpm=baseBpm
         var time=-(f["OFFSET"]?.toDoubleOrNull()?:0.0)*1000
         var scroll=1.0
         var measure=1.0
@@ -172,6 +177,6 @@ object Tja {
         }
         if(pending.isNotEmpty())flush()
         require(pending.all{it.startsWith('#')} && notes.any{it.type>0} && time.isFinite()){ui("谱面不完整","Incomplete chart")}
-        return Chart(f["COURSE"]?:"Oni",f["LEVEL"]?:"?",notes,time,measures=measures)
+        return Chart(f["COURSE"]?:"Oni",f["LEVEL"]?:"?",notes,time,measures=measures,baseBpm=baseBpm)
     }
 }
