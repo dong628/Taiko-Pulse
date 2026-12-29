@@ -30,6 +30,12 @@ internal fun iconLabel(key:String)=if(!english)key else when(key){
     "自动连打"->"Auto roll"
     "流速"->"Scroll"
     "曲速"->"Rate"
+    "严判"->"Strict"
+    "自动重开"->"Retry"
+    "自动结束"->"End"
+    "继续游戏"->"Continue"
+    "可血条"->"OK HP"
+    "不可血条"->"Miss HP"
     "同速"->"Constant"
     else->key
 }

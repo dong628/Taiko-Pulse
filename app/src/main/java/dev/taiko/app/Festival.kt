@@ -87,11 +87,14 @@ fun View.pressFeedback(){
     }
 }
 
-class Mark(private val kind:String,private val ink:Int):android.graphics.drawable.Drawable(){
-    private val p=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+class Mark(private val kind:String,private val ink:Int,private val active:Boolean=true):android.graphics.drawable.Drawable(){
+    private val outline=Paint(Paint.ANTI_ALIAS_FLAG).apply{
         color=ink;style=Paint.Style.STROKE;strokeWidth=2f;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND
     }
+    private val p=Paint()
     override fun draw(c:Canvas){
+        // Canvas.restore() does not restore Paint. Each redraw starts with the outline.
+        p.set(outline)
         c.save();c.translate(bounds.left.toFloat(),bounds.top.toFloat());c.scale(bounds.width()/32f,bounds.height()/32f)
         fun line(vararg xy:Int){
             val path=Path()
@@ -125,6 +128,43 @@ class Mark(private val kind:String,private val ink:Int):android.graphics.drawabl
                     p.style=Paint.Style.STROKE;p.color=ink
                 }
                 c.drawPath(star,p);p.pathEffect=null;p.style=Paint.Style.STROKE
+            }
+            "严判"->{
+                c.drawCircle(16f,16f,10f,p)
+                line(16,2,16,9);line(16,23,16,30);line(2,16,9,16);line(23,16,30,16)
+                if(active){p.style=Paint.Style.FILL;p.color=honey}
+                c.drawCircle(16f,16f,4f,p)
+            }
+            "自动重开"->{
+                p.strokeWidth=3f
+                c.drawArc(5f,5f,27f,27f,-145f,294f,false,p)
+                line(6,3,6,11,14,11)
+            }
+            "自动结束","继续游戏"->{
+                c.drawCircle(16f,16f,13f,p)
+                p.style=Paint.Style.FILL
+                if(kind=="自动结束"){
+                    p.color=red;c.drawRoundRect(10f,10f,22f,22f,2f,2f,p)
+                }else{
+                    p.color=aqua
+                    c.drawPath(Path().apply{moveTo(12f,9f);lineTo(23f,16f);lineTo(12f,23f);close()},p)
+                }
+            }
+            "可血条","不可血条"->{
+                val heart=Path().apply{
+                    moveTo(16f,28f)
+                    cubicTo(9f,22f,2f,17f,2f,10.8f)
+                    cubicTo(2f,3.2f,11f,1.6f,16f,8f)
+                    cubicTo(21f,1.6f,30f,3.2f,30f,10.8f)
+                    cubicTo(30f,17f,23f,22f,16f,28f)
+                    close()
+                }
+                p.style=Paint.Style.FILL;p.color=if(kind=="可血条")blue else red
+                c.drawPath(heart,p)
+                p.style=Paint.Style.STROKE;p.color=ink;p.strokeWidth=1.6f;c.drawPath(heart,p)
+                p.color=plum;p.strokeWidth=2.8f
+                if(kind=="可血条")line(9,15,13,15,15,11,18,19,20,15,23,15)
+                else {line(12,11,20,19);line(20,11,12,19)}
             }
             "小音符"->{
                 disc(10f,17f,8.5f,red);disc(26f,17f,4.7f,red)
@@ -185,8 +225,8 @@ class Mark(private val kind:String,private val ink:Int):android.graphics.drawabl
         }
         c.restore()
     }
-    override fun setAlpha(a:Int){p.alpha=a}
-    override fun setColorFilter(f:ColorFilter?){p.colorFilter=f}
+    override fun setAlpha(a:Int){outline.alpha=a;invalidateSelf()}
+    override fun setColorFilter(f:ColorFilter?){outline.colorFilter=f;invalidateSelf()}
     override fun getOpacity()=PixelFormat.TRANSLUCENT
 }
 

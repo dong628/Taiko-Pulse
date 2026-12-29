@@ -149,11 +149,15 @@ class Report(context:MainActivity,private val r:Results,private val auto:Boolean
         if(auto)return
         val gap=panel*.88f/21
         val y=h*.904f
-        p.color=0x1effffff;c.drawRect(panel*.06f+gap*7,h*.72f,panel*.06f+gap*14,y,p)
+        val halfWidth=gap*(r.timing.goodMs/10).toFloat()
+        p.color=0x1effffff;c.drawRect(panel*.5f-halfWidth,h*.72f,panel*.5f+halfWidth,y,p)
         for(i in r.histogram.indices){
             val x=panel*.06f+i*gap
-            p.color=if(i in 7..13)butter else ice
-            c.drawRect(x,y-r.histogram[i]*h*.178f/peak*ease(step(.22f+i*.008f,.31f)),x+gap*.88f,y,p)
+            val scale=h*.178f/peak*ease(step(.22f+i*.008f,.31f))
+            p.color=ice
+            c.drawRect(x,y-r.histogram[i]*scale,x+gap*.88f,y,p)
+            p.color=butter
+            c.drawRect(x,y-r.goodBins[i]*scale,x+gap*.88f,y,p)
         }
         p.color=0x80ffffff.toInt();p.strokeWidth=1.5f;c.drawLine(panel*.06f,y,panel*.94f,y,p)
         for(i in 0..2)label(c,when(i){0->"−100";1->"0 ms";else->"+100"},panel*(.12f+.38f*i),h*.952f,h*.064f,muted,panel*.25f)

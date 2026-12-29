@@ -117,19 +117,47 @@ class PracticeCheck {
         check(oni.getTotal()==4 && oni.getClear()==3 && oni.getFc()==2 && oni.getAp()==1);
         check(stats.getTotal().getAp()==2 && stats.getByLevel().size()==2);
         var clock=new PlaybackClock();
-        clock.reset(0,0);
-        double previous=0;
-        for(int t=1;t<=2000;t++){
-            double before=clock.at(t);
-            if(t%50==0)clock.sync(t,t-55.);
-            double current=clock.at(t);
-            check(before==current && current-previous>.9599 && current-previous<1.0401);
-            if(t<=250)check(current==t);
-            previous=current;
+        for(int lag:new int[]{0,55,120,240,480}){
+            for(double rate:new double[]{.5,.75,1,1.25,1.5}){
+                clock.prime(0,0);
+                double previous=0;
+                for(int t=1;t<=3200;t++){
+                    boolean locked=clock.getLocked();
+                    double before=clock.at(t);
+                    if(t%8==0)clock.sync(t-3,Math.round(Math.max(0,t-3-lag)*rate)/rate,t);
+                    double current=clock.at(t);
+                    if(locked)check(before==current && current-previous>.9599 && current-previous<1.0401);
+                    if(t<=lag)check(current==0);
+                    if(t>lag+20)check(Math.abs(current-(t-lag))<2);
+                    previous=current;
+                }
+            }
         }
-        check(Math.abs(clock.at(2000)-1945)<1);
-        clock.reset(2000,500);
-        check(clock.at(2010)==510);
+        clock.prime(0,0);
+        clock.sync(1,12,3);
+        clock.sync(80,12,85);
+        check(!clock.getLocked() && clock.at(90)==0);
+        clock.sync(120,20,125);
+        check(clock.at(130)==30);
+        clock.prime(4000,500);
+        clock.sync(3990,3500,4002);
+        clock.sync(4010,500,4012);
+        check(!clock.getLocked() && clock.at(4012)==500);
+        clock.sync(4040,510,4046);
+        check(clock.getLocked() && clock.at(4046)==516);
+        check(clock.at(4040)==510);
+        for(int i=0;i<80;i++){
+            int click=PlaybackClockKt.clickTime(i,600);
+            check(click==300+i*600);
+            check(PlaybackClockKt.clickBeat(click-1,600)==i-1);
+            check(PlaybackClockKt.clickBeat(click,600)==i);
+            if(i%4==3)check(PlaybackClockKt.fourthBeatDelta(click,600,-1,1000)==0);
+        }
+        for(int offset:new int[]{-150,0,70}){
+            int delay=42;
+            int judge=PlaybackClockKt.calibratedJudge(delay,offset);
+            check(delay-offset-judge==0);
+        }
         check(!seq.hit(false) && seq.getCursor()==0 && seq.getMistakes()==1);
         check(seq.hit(true) && seq.getCursor()==1);
         check(seq.hit(false) && seq.getCursor()==0 && seq.getRound()==2);

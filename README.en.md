@@ -8,7 +8,7 @@
 
 Taiko Pulse is an offline touchscreen rhythm game for Android phones and tablets. Play your own TJA charts in landscape mode, review difficult passages on the results timeline, and loop measures in Free Practice.
 
-**Android 10+** · Kotlin / Canvas / C++ · [Download v1.1.0 APK](https://github.com/dong628/Taiko-Pulse/releases/download/v1.1.0/Taiko-Pulse-v1.1.0.apk) · [MITNC-1.1](LICENSE)
+**Android 10+** · Kotlin / Canvas / C++ · [Download v1.2.0 APK](https://github.com/dong628/Taiko-Pulse/releases/download/v1.2.0/Taiko-Pulse-v1.2.0.apk) · [MITNC-1.1](LICENSE)
 
 ## Play your first song
 
@@ -23,6 +23,7 @@ Wait for the library scan to finish, then tap the title screen. To switch from S
 - **Library** — Tap Sort/Filter or swipe left from the right edge to sort and filter the list. Changes take effect immediately. The selected song and all its charts remain available on the left.
 - **Touch and calibration** — Edit pad size and position, switch between one drum, two drums and four zones, and tap the center on beat four for four bars to calibrate judgement. Adjust the display offset manually.
 - **Scroll and playback** — Scroll speed changes how fast notes move. Playback rate changes the tempo of both music and chart. Tap the speed icons in MOD to cycle through presets or hold to step back. Constant scroll uses the TJA header BPM and your scroll multiplier. Other modifiers include random colours, colour swap, small notes, autoplay and automatic rolls.
+- **Timing and life bars** — The default best judgement window is ±50 ms. Strict narrows it to ±25.025 ms and counts early misses. Set separate life bars for OK and Miss to 1, 5, 10, 50 or 100. When either runs out, retry automatically (default), end the run or keep playing.
 - **Review mistakes** — Gold sections contain only perfect hits. Cyan indicates a partial hit and red indicates a miss. Drag in either direction to inspect the judgement counts for that passage. Practice leaves personal records intact.
 
 ## Practice count-in

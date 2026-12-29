@@ -12,6 +12,14 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
     private val scoring=Arcade(source)
     private val arcade=host.examGauge?:scoring
     private val conditions=host.examBars()
+    private val life=if(conditions==null)LifeChallenge(host.opt(LifeChallenge.OK_KEY),host.opt(LifeChallenge.MISS_KEY))
+        else LifeChallenge(0,0)
+    private val lifeBars=if(life.enabled)LifeBars(life) else null
+    private val timing=if(conditions==null && host.opt(TimingWindows.KEY)==1)TimingWindows.STRICT else TimingWindows.DEFAULT
+    private val action=LifeAction.from(host.opt(LifeAction.KEY))
+    private val goodBins=IntArray(21)
+    private var stopAt=Long.MAX_VALUE
+    private val depleted get()=stopAt!=Long.MAX_VALUE
     // Keep every note, branch and scoring cursor in source milliseconds.
     // Only wall-clock durations and real-time judgement windows scale with playback.
     val usedRate=rate!=1.0
@@ -66,14 +74,19 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
     private var cue=0
     private val audioTick=object:Runnable {
         override fun run(){
-            if(dead || paused || seeking || cue>=autoSounds.size)return
+            if(dead || paused || depleted || seeking || cue>=autoSounds.size)return
             val position=clock(SystemClock.uptimeMillis())
+            // The first advancing audio sample will wake this scheduler.
+            if(started && !synced.locked && ended==0L)return
             if(loop!=null && position<entryTime){
                 postDelayed(this,((entryTime-position)/rate).toLong().coerceIn(1,80))
                 return
             }
             val t=position+(lead-offset)*rate
             while(cue<autoSounds.size && autoSounds[cue].first<=t){
+                // A positive drum lead must not fire a zero-time note during decoder startup.
+                // Genuine negative-time TJA notes still play during the run-up.
+                if(!started && autoSounds[cue].first>=originMs)return
                 val n=autoSounds[cue++].second
                 if(!route.active(n))continue
                 cueRed=n.type>=5 || n.type%2==1
@@ -139,12 +152,16 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             if(host.opt("mod.small")==1)add("小音符")
             when(host.opt("mod.mode")){1->add("翻转");2->add("随机")}
         }
+        if(timing==TimingWindows.STRICT)add("严判")
         if(auto)add("自动")
         if(assist)add("自动连打")
+        if(life.okLimit>0)add("可血条")
+        if(life.missLimit>0)add("不可血条")
     }
     private var modStrip:Bitmap?=null
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){
         if(modNames.isEmpty() || h==0)return
+        lifeBars?.resize(h)
         val size=(h*.06f).roundToInt().coerceAtLeast(4)
         modStrip=Bitmap.createBitmap(modNames.size*size,size,Bitmap.Config.ARGB_8888).also{image->
             val canvas=Canvas(image)
@@ -166,7 +183,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             val opening=min(0.0,(events.firstOrNull()?.time?:0.0)/rate)
             val runUp=(-entry/rate).coerceIn(1500.0,6000.0-opening)
             base=SystemClock.uptimeMillis()+ceil(runUp).toLong()+100
-            if(auto || assist)post(audioTick)
+            scheduleStart()
         }
         val screen=display ?: return
         val target=screen.supportedModes.filter{
@@ -194,18 +211,30 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             fpsStart=now;frames=0;longest=0
         }
     }
+    private val startMusic=Runnable{
+        if(!dead && !paused && !seeking && !started){
+            started=true
+            synced.prime(SystemClock.uptimeMillis(),originMs/rate)
+            player.start(rate,fadeIn=loop!=null && !replayPending)
+        }
+    }
+    private fun scheduleStart(){
+        removeCallbacks(startMusic)
+        postDelayed(startMusic,(base-SystemClock.uptimeMillis()).coerceAtLeast(0))
+        if(auto || assist){removeCallbacks(audioTick);post(audioTick)}
+    }
     private fun rewind(){
         resumePoint=Double.NEGATIVE_INFINITY;replayPending=false
         val pre=PracticeLead(begin,rate,chart.notes,laneSpeed,offset+visual)
         entryTime=pre.entry
         originMs=pre.origin
         leadIn=pre.silence
-        removeCallbacks(audioTick)
+        removeCallbacks(startMusic);removeCallbacks(audioTick)
         seeking=true
         if(started && ended==0L)player.pause()
         started=false;ended=0
         cue=0;firstVisible=0;index=0;rollCursor=0;performance.clear();lastRoll=null;taps=0
-        route.reset();histogram.fill(0);launches.fill(0);arcade.reset();score=0;combo=0;best=0;good=0;ok=0;miss=0;bonus=0;early=0;late=0;sum=0.0
+        route.reset();histogram.fill(0);goodBins.fill(0);launches.fill(0);arcade.reset();score=0;combo=0;best=0;good=0;ok=0;miss=0;bonus=0;early=0;late=0;sum=0.0
         missed=false;flash=0;lastGood=0;cueTime=0;contact=0;launches.fill(0)
         player.seekTo(originMs.roundToLong())
     }
@@ -214,7 +243,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             seeking=false
             base=(if(paused)pauseAt else SystemClock.uptimeMillis())+leadIn
             if(paused)frozen=originMs-leadIn*rate
-            if((auto || assist) && !paused)post(audioTick)
+            if(!paused)scheduleStart()
             android.util.Log.i("TaikoLoop","round=$round position=$originMs entry=$entryTime begin=$begin rate=$rate")
             invalidate()
         }
@@ -228,7 +257,12 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         player.sample={stamp,ms->
             if(!paused && started && !seeking && ended==0L && ms>0){
                 val now=SystemClock.uptimeMillis()
-                synced.sync(now,ms/rate+(now-stamp))
+                val wasLocked=synced.locked
+                synced.sync(stamp,ms/rate,now)
+                if(!wasLocked && synced.locked){
+                    android.util.Log.i("TaikoClock","startupMs=${stamp-base-(ms-originMs)/rate} firstMs=$ms callbackMs=${now-stamp}")
+                    if(auto || assist){removeCallbacks(audioTick);post(audioTick)}
+                }
             }
         }
     }
@@ -236,21 +270,22 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         paused->frozen
         ended!=0L->player.duration+(now-ended)*rate
         seeking->originMs-leadIn*rate
-        !started->originMs+(now-base)*rate
+        !started->originMs+minOf(0L,now-base)*rate
         else->synced.at(now)*rate
     }
     fun close(){
-        dead=true;removeCallbacks(audioTick);player.release();sound.release()
+        dead=true;removeCallbacks(startMusic);removeCallbacks(audioTick);player.release();sound.release()
     }
     fun pause(){
         if(dead||paused)return
         pauseTaps.clear()
-        sound.pause();removeCallbacks(audioTick)
+        sound.pause();removeCallbacks(startMusic);removeCallbacks(audioTick)
         pauseAt=SystemClock.uptimeMillis();frozen=clock(pauseAt);paused=true
         if(started && ended==0L)player.pause()
         invalidate()
     }
     private fun resume(){
+        if(depleted){finishChallenge();return}
         fpsStart=0L;frames=0;longest=0
         sound.resume();paused=false
         if(loop!=null && frozen<begin && !resumePoint.isFinite() && !seeking){
@@ -269,12 +304,16 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             val now=SystemClock.uptimeMillis()
             if(!started && !seeking)base=now+((originMs-frozen)/rate).roundToLong()
             if(ended!=0L)ended=now-((frozen-player.duration)/rate).roundToLong()
-            if((auto || assist) && !seeking)post(audioTick)
+            if(!started && !seeking)scheduleStart()
         }
         invalidate()
     }
-    private fun hit(n:Note,delta:Double){
-        if(!auto)histogram[(delta/10).roundToInt().coerceIn(-10,10)+10]++
+    private fun hit(n:Note,delta:Double,perfect:Boolean){
+        if(!auto){
+            val bin=(delta/10).roundToInt().coerceIn(-10,10)+10
+            histogram[bin]++
+            if(perfect)goodBins[bin]++
+        }
         if(flight){
             launches[next]=SystemClock.uptimeMillis()
             types[next]=n.type
@@ -283,28 +322,50 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         sum+=delta
         if(delta<0)early++ else if(delta>0)late++
         lastGood=SystemClock.uptimeMillis()
-        val perfect=abs(delta)<=35
         lastColor=if(perfect)gold else 0xff6defff.toInt()
         index++
         missed=false
         performance.mark(n.time,if(perfect)0 else 1)
-        if(perfect)good++ else ok++
+        if(perfect)good++ else {ok++;checkLife()}
         route.judge(if(perfect)2 else 1);if(arcade!==scoring)arcade.hit(perfect)
         score+=scoring.hit(perfect)
         best=max(best,++combo)
         effects?.combo(combo)
         flash=SystemClock.uptimeMillis()
     }
+    private fun results(endedEarly:Boolean=false)=
+        Results(score,good,ok,miss,best,bonus,early,late,sum,arcade.percent,arcade.clearAt,histogram.copyOf()).also{
+            it.sections=performance
+            it.endedEarly=endedEarly
+            it.timing=timing
+            it.goodBins=goodBins.copyOf()
+        }
+    private fun finishChallenge(){
+        if(action==LifeAction.END)host.result(results(endedEarly=true)) else host.restart()
+    }
+    private fun checkLife(){
+        if(depleted || !life.shouldStop(action,ok,miss))return
+        stopAt=SystemClock.uptimeMillis()+180L
+        removeCallbacks(startMusic)
+        removeCallbacks(audioTick)
+        invalidate()
+    }
+    private fun missNote(n:Note){
+        performance.mark(n.time,2)
+        route.judge(0);arcade.miss();lastGood=0;index++;miss++;combo=0
+        missed=true;flash=SystemClock.uptimeMillis()
+        checkLife()
+    }
     private fun advance(t:Double){
         route.update(t)
         while(index<hits.size){
             val n=hits[index]
-            if(!route.active(n) && n.time-t<=100*rate){index++;continue}
+            if(!route.active(n) && n.time-t<=timing.outerMs*rate){index++;continue}
             if(auto && n.time<=t){
-                hit(n,0.0)
-            }else if(t-n.time>100*rate){
-                performance.mark(n.time,2)
-                route.judge(0);arcade.miss();lastGood=0;index++;miss++;combo=0;missed=true;flash=SystemClock.uptimeMillis()
+                hit(n,0.0,true)
+            }else if(timing.expired((t-n.time)/rate)){
+                missNote(n)
+                if(depleted)return
             }else break
         }
     }
@@ -353,6 +414,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
     override fun onTouchEvent(e:MotionEvent):Boolean{
         if(dead)return true
         if(paused){pausedTouch(e);return true}
+        if(depleted)return true
         if(e.actionMasked !in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_POINTER_DOWN))return true
         val x=e.getX(e.actionIndex);val y=e.getY(e.actionIndex)
         if(y<h*.19f && x>w*.8f){host.click();requestPause(e.eventTime);return true}
@@ -361,22 +423,30 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         fx=x;fy=y;sound.play(inner);contact=SystemClock.uptimeMillis();contactRed=inner
         effects?.contact(x,y,inner,contact)
         val now=SystemClock.uptimeMillis()
-        val eventClock=clock(now)-(now-e.eventTime)*rate
+        val eventClock=if(started && synced.locked && ended==0L)synced.at(e.eventTime)*rate else clock(now)-(now-e.eventTime)*rate
         if(seeking || eventClock<resumePoint || (loop!=null && eventClock<entryTime))return true
         val t=eventClock-(judge+offset)*rate
         advance(t)
+        if(depleted)return true
         val n=hits.getOrNull(index)
-        if(n!=null && abs(t-n.time)<=100*rate && inner==(n.type%2==1))hit(n,(t-n.time)/rate)
-        else if(!assist)rolls.firstOrNull{route.active(it) && t>=it.time && t<it.end}?.let{roll(it,inner)}
+        if(n!=null && inner==(n.type%2==1)){
+            val delta=(t-n.time)/rate
+            when(timing.tap(delta)){
+                TapGrade.GOOD->{hit(n,delta,true);return true}
+                TapGrade.OK->{hit(n,delta,false);return true}
+                TapGrade.MISS->{missNote(n);return true}
+                TapGrade.OUTSIDE->Unit
+            }
+        }
+        if(!assist)rolls.firstOrNull{route.active(it) && t>=it.time && t<it.end}?.let{roll(it,inner)}
         return true
     }
     override fun onDraw(c:Canvas){
         if(dead)return
         val now=if(paused)pauseAt else SystemClock.uptimeMillis()
-        if(!paused && !seeking && !started && now>=base){
-            started=true
-            synced.reset(now,originMs/rate+(now-base))
-            player.start(rate,fadeIn=loop!=null && !replayPending)
+        if(!paused && depleted && now>=stopAt){
+            post{if(!dead && !paused && isAttachedToWindow)finishChallenge()}
+            return
         }
         if(!paused)fps(now)
         val playhead=clock(now)
@@ -387,18 +457,19 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             android.util.Log.i("TaikoResume","at=$playhead score=$score combo=$combo miss=$miss bonus=$bonus")
         }
         val time=playhead-offset*rate
-        if(loop!=null && !paused && !seeking && (playhead>=limit || ended!=0L)){
+        if(loop!=null && !depleted && !paused && !seeking && (playhead>=limit || ended!=0L)){
             round++;rewind();invalidate();return
         }
         val t=if(auto)time else time-judge*rate
-        if(!paused && !seeking && !replay && !counting){
+        val awaitingMusic=ended==0L && (!started || !synced.locked) && playhead>=originMs
+        if(!paused && !depleted && !seeking && !replay && !counting && !awaitingMusic){
             advance(t)
-            while(rollCursor<rollPlan.size && rollPlan[rollCursor].first<=time){
+            while(!depleted && rollCursor<rollPlan.size && rollPlan[rollCursor].first<=time){
                 val note=rollPlan[rollCursor++].second
                 if(route.active(note))roll(note,true)
             }
-            if(loop==null && t>=finish && ended!=0L){
-                post{if(!dead)host.result(Results(score,good,ok,miss,best,bonus,early,late,sum,arcade.percent,arcade.clearAt,histogram.copyOf()).also{it.sections=performance})}
+            if(!depleted && loop==null && t>=finish && ended!=0L){
+                post{if(!dead && !depleted)host.result(results())}
                 return
             }
         }
@@ -477,7 +548,7 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
         }
         c.restore()
         pads.draw(c,w,h)
-        if(!paused && !replay)modStrip?.let{c.drawBitmap(it,w*.016f,h*(if(conditions==null).452f else .582f),null)}
+        if(!paused && !replay)modStrip?.let{c.drawBitmap(it,w*.016f,h*(if(conditions==null && lifeBars==null).452f else .582f),null)}
         val tapAge=(now-(if(auto)cueTime else contact))/180f
         if(effects==null && tapAge in 0f..1f){
             val center=if(auto)drumX(w*.25f) else fx
@@ -542,7 +613,10 @@ class Stage(private val host:MainActivity,private val source:Chart,private val p
             dot(x,top,size*.27f,alpha or (dark and 0xffffff))
         }
         effects?.draw(c,now,arcade.percent)
-        if(!paused && !replay)conditions?.draw(c,w,h,good,ok,miss,bonus)
+        if(!paused && !replay){
+            conditions?.draw(c,w,h,good,ok,miss,bonus)
+            lifeBars?.draw(c,w,h,ok,miss,now)
+        }
         if(counting && !paused){
             val seconds=((entryTime-playhead)/rate/1000).coerceIn(.001,3.0)
             val number=ceil(seconds).toInt()

@@ -3,9 +3,12 @@ package dev.taiko.app
 data class Results(val score:Int,val good:Int,val ok:Int,val miss:Int,val best:Int,
                    val bonus:Int,val early:Int,val late:Int,val sum:Double,val soul:Int,val clearAt:Int,val histogram:IntArray){
     var sections:Performance?=null
+    var timing=TimingWindows.DEFAULT
+    var goodBins=IntArray(histogram.size)
+    var endedEarly=false
     val accuracy get()=100.0*(good+ok*.5)/(good+ok+miss).coerceAtLeast(1)
     val rating get()=when{
-        good+ok+miss==0 -> "–"
+        endedEarly || good+ok+miss==0 -> "–"
         accuracy==100.0 -> "SSS"
         accuracy>=98 -> "SS"
         accuracy>=95 -> "S"
@@ -16,6 +19,7 @@ data class Results(val score:Int,val good:Int,val ok:Int,val miss:Int,val best:I
     }
     val average get()=sum/(good+ok).coerceAtLeast(1)
     val grade get()=when {
+        endedEarly->ui("血量耗尽","Out of HP")
         soul<clearAt -> ui("未达标","Failed")
         miss+ok==0 -> ui("全良","All Perfect")
         miss==0 -> ui("全连击","Full Combo")
@@ -35,7 +39,7 @@ fun Chart.arrange(mode:Int,small:Boolean=false):Chart {
 }
 
 fun finishMark(scores:List<Results>):String?=when{
-    scores.isEmpty() || scores.any{it.miss!=0 || it.good+it.ok==0}->null
+    scores.isEmpty() || scores.any{it.endedEarly || it.miss!=0 || it.good+it.ok==0}->null
     scores.all{it.ok==0}->"AP"
     else->"FC"
 }

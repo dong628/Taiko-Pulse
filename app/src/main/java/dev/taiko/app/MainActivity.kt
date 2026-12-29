@@ -142,6 +142,7 @@ class MainActivity:Activity(){
         },10)
     }
     private fun screen(moving:Boolean=false):LinearLayout{
+        closeDrawer=null
         val root=FrameLayout(this)
         root.addView(Festival(this,moving))
         val row=LinearLayout(this).apply{setPadding(dp(30),dp(12),dp(30),dp(12))}
@@ -220,18 +221,41 @@ class MainActivity:Activity(){
         var normal=opt("speed",100)
         var uniform=opt("mod.uniform")==1
         var assist=opt("mod.roll")==1
-        val names=listOf("流速","曲速","同速","小音符","翻转","随机","自动","自动连打")
+        var okLife=LifeChallenge.limit(opt(LifeChallenge.OK_KEY))
+        var missLife=LifeChallenge.limit(opt(LifeChallenge.MISS_KEY))
+        var strict=opt(TimingWindows.KEY)==1
+        var action=LifeAction.from(opt(LifeAction.KEY))
+        val names=listOf("流速","曲速","同速","小音符","翻转","随机","自动","自动连打","可血条","不可血条","严判",action.icon)
         val buttons=mutableListOf<TextView>()
         fun update(){
-            val flags=listOf(normal!=100,rateIndex!=0,uniform,small,mode==1,mode==2,auto,assist)
+            val lifeEnabled=okLife>0 || missLife>0
+            val flags=listOf(normal!=100,rateIndex!=0,uniform,small,mode==1,mode==2,auto,assist,okLife>0,missLife>0,strict,lifeEnabled)
+
             buttons.forEachIndexed{i,v->
-                val label=iconLabel(names[i])
+                val label=iconLabel(if(i==11)action.icon else names[i])
+                if(i==11){
+                    v.isEnabled=lifeEnabled
+                    v.alpha=if(lifeEnabled)1f else .4f
+                }
+                if(i==10 || i==11){
+                    val icon=if(i==10)Mark("严判",Color.WHITE,strict) else Mark(action.icon,Color.WHITE)
+                    icon.setBounds(0,0,dp(26),dp(26))
+                    v.setCompoundDrawables(null,icon,null,null)
+                }
                 v.text=when(i){
                     0->"%.2f×".format(normal/100.0)
                     1->"${rates[rateIndex]}%"
+                    8,9->{
+                        val hp=if(i==8)okLife else missLife
+                        if(hp==0)label else (if(i==8)ui("可","OK") else ui("不可","Miss"))+" $hp"
+                    }
                     else->label
                 }
-                v.contentDescription=if(i<2)"$label ${v.text}" else label
+                v.contentDescription=when(i){
+                    0,1,8,9->"$label ${v.text}"
+                    11->ui("血量耗尽","Zero HP")+" · "+label
+                    else->label
+                }
                 v.isSelected=flags[i]
                 v.background=pill(if(flags[i])violet else plum,dp(13).toFloat()).apply{
                     if(flags[i])setStroke(dp(2),honey)
@@ -241,7 +265,9 @@ class MainActivity:Activity(){
         fun save(){
             prefs.edit().putInt("mod.small",if(small)1 else 0).putInt("mod.auto",if(auto)1 else 0)
                 .putInt("mod.roll",if(assist)1 else 0).putInt("mod.mode",mode).putInt("mod.rate",rateIndex)
-                .putInt("speed",normal).putInt("mod.uniform",if(uniform)1 else 0).apply()
+                .putInt("speed",normal).putInt("mod.uniform",if(uniform)1 else 0)
+                .putInt(TimingWindows.KEY,if(strict)1 else 0).putInt(LifeAction.KEY,action.ordinal)
+                .putInt(LifeChallenge.OK_KEY,okLife).putInt(LifeChallenge.MISS_KEY,missLife).apply()
             update()
         }
         fun cycle(values:List<Int>,value:Int,reverse:Boolean)=if(reverse)
@@ -255,29 +281,35 @@ class MainActivity:Activity(){
                 4,5->mode=if(mode==i-3)0 else i-3
                 6->auto=!auto
                 7->assist=!assist
+                8->okLife=cycle(LifeChallenge.presets,okLife,reverse)
+                9->missLife=cycle(LifeChallenge.presets,missLife,reverse)
+                10->strict=!strict
+                11->action=LifeAction.entries[Math.floorMod(action.ordinal+if(reverse)-1 else 1,LifeAction.entries.size)]
             }
             save();buttons[i].pop()
         }
-        repeat(2){r->
+        // Group strict timing with the two HP limits and their shared action.
+        val rows=listOf(listOf(0,1,2,3),listOf(4,5,6,7),listOf(8,9,10,11))
+        for(indices in rows){
             val row=box.strip()
-            repeat(4){j->
-                val i=r*4+j
+            for(i in indices){
                 buttons+=row.chip("",plum,57){adjust(i)}.apply{
                     setPadding(0,dp(5),0,dp(3));textSize=sp(12);maxLines=1
-                    setCompoundDrawables(null,Mark(names[i],Color.WHITE).apply{setBounds(0,0,dp(26),dp(26))},null,null)
-                    if(i<2)setOnLongClickListener{click();adjust(i,true);true}
+                    if(i<10)setCompoundDrawables(null,Mark(names[i],Color.WHITE).apply{setBounds(0,0,dp(26),dp(26))},null,null)
+                    if(i<2 || i==8 || i==9 || i==11)setOnLongClickListener{click();adjust(i,true);true}
                 }
             }
         }
         lateinit var popup:PopupWindow
         box.strip().apply{
             chip(ui("重置","Reset"),plum,36){
-                uniform=false;normal=100;mode=0;small=false;auto=false;assist=false;rateIndex=0;save()
+                uniform=false;normal=100;mode=0;small=false;auto=false;assist=false;rateIndex=0;okLife=0;missLife=0
+                strict=false;action=LifeAction.RETRY;save()
             }
             chip(ui("完成","Done"),coral,36){popup.dismiss()}
         }
         update()
-        popup=tray(anchor,box,288)
+        popup=tray(anchor,box,328)
         popup.setOnDismissListener{if(anchor.isAttachedToWindow)refresh()}
     }
     private var exam:Exam?=null
@@ -523,13 +555,14 @@ class MainActivity:Activity(){
         else->ui("全部分类","All")
     }
     private val sortNames get()=listOf(ui("曲名","Title"),"BPM ↓",ui("分数 ↓","Score ↓"),ui("最新","Latest"),ui("原顺序","Default"))
-    private fun libraryDrawer(anchor:View,lib:Library,count:Int,refresh:()->Int){
+    private var closeDrawer:(()->Unit)?=null
+    private fun libraryDrawer(root:FrameLayout,lib:Library,count:Int,refresh:()->Int){
         val all=lib.entries
         val levels=all.flatMap{it.levels}.distinct()
         val stars=((1..10).map{it.toString()}+levels.map{it.stars}).distinct().sortedBy{it.toDoubleOrNull()?:99.0}
         var tab=0
         var browse=folder
-        val root=anchor.rootView
+        if(closeDrawer!=null)return
         val width=(root.width*.35f).toInt().coerceAtLeast(minOf(dp(246),root.width/2))
         val overlay=FrameLayout(this)
         val shade=View(this).apply{setBackgroundColor(0x99090022.toInt())}
@@ -540,18 +573,15 @@ class MainActivity:Activity(){
             setPadding(dp(9),dp(9),dp(9),dp(8))
         }
         overlay.addView(panel,FrameLayout.LayoutParams(width,-1,Gravity.RIGHT))
-        val popup=PopupWindow(overlay,-1,-1,true).apply{
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-            inputMethodMode=PopupWindow.INPUT_METHOD_NOT_NEEDED
-            animationStyle=0
-        }
+        // Use the same full-bleed parent as Festival. A separate popup window
+        // can be inset by the landscape display cutout on the left.
         val duration=if(motion())175L else 0L
         var closing=false
         fun close(){
             if(closing)return
             closing=true
             shade.animate().alpha(0f).setDuration(duration)
-            panel.animate().translationX(width.toFloat()).setDuration(duration).withEndAction{popup.dismiss()}.start()
+            panel.animate().translationX(width.toFloat()).setDuration(duration).withEndAction{root.removeView(overlay);closeDrawer=null}.start()
         }
         shade.setOnClickListener{close()}
         val tabs=panel.strip()
@@ -651,7 +681,10 @@ class MainActivity:Activity(){
         }
         render()
         shade.alpha=0f;panel.translationX=width.toFloat()
-        popup.showAtLocation(root,Gravity.TOP or Gravity.LEFT,0,0)
+        closeDrawer={close()}
+        root.addView(overlay,FrameLayout.LayoutParams(-1,-1))
+        overlay.isFocusableInTouchMode=true
+        overlay.requestFocus()
         shade.animate().alpha(1f).setDuration(duration)
         panel.animate().translationX(0f).setDuration(duration).setInterpolator(android.view.animation.DecelerateInterpolator())
     }
@@ -907,7 +940,10 @@ class MainActivity:Activity(){
                 val speed=(if(uniform)iconLabel("同速")+" " else "")+"%.2f×".format(opt("speed",100)/100.0)
                 val options=listOfNotNull(speed,if(small)ui("小","Small") else null,modes[mode].takeIf{mode!=0},
                     if(auto)"AUTO" else null,if(opt("mod.roll")==1)ui("自动连打","Auto roll") else null,
-                    if(rateIndex!=0)"${rates[rateIndex]}%" else null)
+                    if(rateIndex!=0)"${rates[rateIndex]}%" else null,
+                    if(opt(TimingWindows.KEY)==1)iconLabel("严判") else null,
+                    opt(LifeChallenge.OK_KEY).takeIf{it>0}?.let{ui("可","OK")+" $it"},
+                    opt(LifeChallenge.MISS_KEY).takeIf{it>0}?.let{ui("不可","Miss")+" $it"})
                 flags.text=options.joinToString("  ·  ")
                 controls.removeAllViews()
                 lateinit var modButton:TextView
@@ -1064,7 +1100,7 @@ class MainActivity:Activity(){
                 picker.setOnClickListener{
                     click();field.clearFocus()
                     getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(field.windowToken,0)
-                    libraryDrawer(picker,result,filtered.size){
+                    libraryDrawer(row.parent as FrameLayout,result,filtered.size){
                         filter();songs.setSelection(0)
                         if(motion()){
                             val target=if(filtered.isEmpty())empty else songs
@@ -1158,7 +1194,7 @@ class MainActivity:Activity(){
         val edit=prefs.edit()
         for(key in listOf("english","fps","flight","clicks","demo","motion","drumVolume","musicVolume",
             "lead","offset","judge","visual","layout","ratio","singleRatio","classic","speed",
-            "mod.small","mod.auto","mod.roll","mod.mode","mod.rate","mod.uniform","mod.bpm","practice.spacing")){
+            "mod.small","mod.auto","mod.roll","mod.mode","mod.rate","mod.uniform","mod.bpm",TimingWindows.KEY,LifeAction.KEY,LifeChallenge.OK_KEY,LifeChallenge.MISS_KEY,"practice.spacing")){
             edit.remove(key)
         }
         for(layout in 0..2)for(i in 0..1){
@@ -1413,7 +1449,7 @@ class MainActivity:Activity(){
         exam?.let{examResult(it,r);return}
         val chart=active!!
         val record=key(chart)
-        val ranked=!usedRate && !free && loop==null && !auto && rateIndex==0 && mode==0 && !small && opt("mod.roll")==0
+        val ranked=!r.endedEarly && !usedRate && !free && loop==null && !auto && rateIndex==0 && mode==0 && !small && opt("mod.roll")==0
         val oldBest=opt(record)
         val improved=ranked && r.score>oldBest
         if(ranked && r.score>0)prefs.edit().putInt(record,maxOf(opt(record),r.score))
@@ -1439,6 +1475,7 @@ class MainActivity:Activity(){
         val record=key(active!!)
         val chart=active!!
         val heading=when{
+            r.endedEarly->ui("血量耗尽 · 不计纪录","Out of HP · Unranked")
             auto->ui("自动演奏完成","Autoplay complete")
             !ranked->ui("练习结束 · 不计纪录","Practice · Unranked")
             improved->r.grade+ui("   /   新纪录","   /   New best")
@@ -1452,7 +1489,7 @@ class MainActivity:Activity(){
         title.setSingleLine();title.ellipsize=android.text.TextUtils.TruncateAt.MARQUEE
         title.isSelected=true;title.marqueeRepeatLimit=-1
         val d=chart.difficulty()
-        if(!english && r.soul>=r.clearAt && r.good+r.ok>0){
+        if(!r.endedEarly && !english && r.soul>=r.clearAt && r.good+r.ok>0){
             val award=Badge(this).apply{
                 emblem=art.medals[when{r.miss>0->0;r.ok>0->1;else->2}]
                 contentDescription=r.grade
@@ -1478,7 +1515,7 @@ class MainActivity:Activity(){
         val nav=page.strip()
         nav.chip(ui("‹    返回选曲","‹    Songs"),plum,42){home()}
         nav.chip(ui("↻    再来一次","↻    Retry"),coral,42){restart()}
-        val burst=if(r.good+r.ok>0 && (improved || r.miss==0 || r.soul>=r.clearAt)){
+        val burst=if(!r.endedEarly && r.good+r.ok>0 && (improved || r.miss==0 || r.soul>=r.clearAt)){
             Ribbons(this).also{(page.parent as FrameLayout).addView(it,-1,-1)}
         }else null
         header.arrive(dy=-14)
@@ -1492,6 +1529,7 @@ class MainActivity:Activity(){
     @Deprecated("Android back")
     override fun onBackPressed(){
         when{
+            closeDrawer!=null->closeDrawer?.invoke()
             profileBack!=null->closeProfile()
             inAbout || calibration!=null || editingPads->settings()
             steps!=null->quit()

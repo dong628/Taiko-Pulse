@@ -14,6 +14,25 @@ class Calibration(private val host:MainActivity, private val changed:()->Unit):V
     private val period=600
     private val ink=Paint(Paint.ANTI_ALIAS_FLAG).apply{textAlign=Paint.Align.CENTER;isFakeBoldText=true}
     private val player=MediaPlayer()
+    private val clock=PlaybackClock()
+    private var lastPosition=0
+    private var sampledAt=-100L
+    private fun sampleClock():Int{
+        val before=SystemClock.uptimeMillis()
+        if(active && before-sampledAt>=12){
+            val position=player.currentPosition
+            val now=SystemClock.uptimeMillis()
+            val stamp=before+(now-before)/2
+            if(position<lastPosition-period){
+                clock.prime(stamp,0.0)
+                lastBeat=-1
+            }
+            clock.sync(stamp,position.toDouble(),now)
+            lastPosition=position
+            sampledAt=now
+        }
+        return clock.at(SystemClock.uptimeMillis()).roundToInt()
+    }
     private val audio=mutableListOf<Int>()
     private fun targetRadius()=minOf(height*.216f,width*.22f)
     private var lastBeat=-1
@@ -22,7 +41,7 @@ class Calibration(private val host:MainActivity, private val changed:()->Unit):V
     private var closed=false
     val complete get()=audio.size==4
     private val offset=host.opt("offset")
-    val judgement get()=(median(audio)-offset).coerceIn(-500,500)
+    val judgement get()=calibratedJudge(median(audio),offset)
     private fun median(list:List<Int>):Int{
         if(list.isEmpty())return 0
         val sorted=list.sorted()
@@ -35,21 +54,21 @@ class Calibration(private val host:MainActivity, private val changed:()->Unit):V
     val stable get()=complete && spread(audio)<=45
 
     init{
-        val file=File(host.cacheDir,"calibration-600.wav")
+        val file=File(host.cacheDir,"calibration-600-accent.wav")
         // Avoid a codec loop boundary during the normal four-tap measurement.
         val beats=80
         val length=48000*period/1000
         val bytes=length*beats*2
         if(file.length()!=bytes+44L){
-            val out=ByteBuffer.allocate(44+length*2).order(ByteOrder.LITTLE_ENDIAN)
+            val out=ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
             out.put("RIFF".toByteArray()).putInt(bytes+36).put("WAVEfmt ".toByteArray()).putInt(16)
                 .putShort(1).putShort(1).putInt(48000).putInt(96000).putShort(2).putShort(16)
                 .put("data".toByteArray()).putInt(bytes)
-            out.position(44+length)
-            for(i in 0..1800)out.putShort((21000*sin(i*2*PI*1250/48000)*exp(-i/350.0)).toInt().toShort())
+            val regular=calibrationClick(period,false)
+            val accent=calibrationClick(period,true)
             file.outputStream().use{stream->
-                stream.write(out.array())
-                repeat(beats-1){stream.write(out.array(),44,length*2)}
+                stream.write(out.array(),0,44)
+                repeat(beats){beat->stream.write(if(beat%4==3)accent else regular)}
             }
         }
         player.setDataSource(file.path);player.isLooping=true;player.prepare()
@@ -60,6 +79,9 @@ class Calibration(private val host:MainActivity, private val changed:()->Unit):V
     override fun onDetachedFromWindow(){close();super.onDetachedFromWindow()}
     fun start(){
         if(closed || active || complete)return
+        lastPosition=player.currentPosition
+        clock.prime(SystemClock.uptimeMillis(),lastPosition.toDouble())
+        sampledAt=-100L
         player.start();active=true;invalidate()
     }
     fun pause(){
@@ -71,7 +93,9 @@ class Calibration(private val host:MainActivity, private val changed:()->Unit):V
     override fun onTouchEvent(e:MotionEvent):Boolean{
         if(e.actionMasked!=MotionEvent.ACTION_DOWN || !active)return true
         if(hypot(e.x-width*.5f,e.y-height*.51f)>targetRadius())return true
-        val time=player.currentPosition-(SystemClock.uptimeMillis()-e.eventTime).toInt()
+        sampleClock()
+        if(!clock.locked)return true
+        val time=clock.at(e.eventTime).roundToInt()
         val beat=time/period
         val delta=fourthBeatDelta(time,period,lastBeat,e.eventTime-lastTap)?:return true
         lastBeat=beat;lastTap=e.eventTime
@@ -95,23 +119,24 @@ class Calibration(private val host:MainActivity, private val changed:()->Unit):V
             text("MAD   ${spread(audio)} ms",.64f,.075f,cyan)
             return
         }
-        val time=player.currentPosition
-        val beat=time/period
+        val time=sampleClock()
+        val beat=clickBeat(time,period)
         val phase=beat%4
-        val pulse=1f-abs((time%period)/period.toFloat()-.5f)*2f
+        val age=time-clickTime(beat,period)
+        val pulse=if(beat<0)0f else (1f-age/180f).coerceIn(0f,1f)
         text(ui("第四拍点击中央","Tap the center on beat 4"),.11f,.074f)
         for(i in 0..3){
             ink.color=if(i==phase)gold else 0x55ffffff
             c.drawCircle(w*.5f+(i-1.5f)*h*.13f,h*.216f,h*(if(i==phase).031f else .019f),ink)
         }
         val radius=targetRadius()
-        ink.color=if(phase==3)coral else violet
+        ink.color=if(phase==3 && age<260)coral else violet
         c.drawCircle(w*.5f,h*.51f,radius,ink)
         ink.style=Paint.Style.STROKE;ink.strokeWidth=h*.011f
-        ink.color=if(phase==3)gold else cyan
+        ink.color=if(phase==3 && age<260)gold else cyan
         c.drawCircle(w*.5f,h*.51f,radius*(1.18f-.18f*pulse),ink)
         ink.style=Paint.Style.FILL
-        text(if(beat==lastBeat)"✓" else (phase+1).toString(),.57f,.17f)
+        text(when{beat<0->"·";beat==lastBeat->"✓";else->(phase+1).toString()},.57f,.17f)
         text("${audio.size} / 4",.86f,.075f,gold)
         if(audio.isNotEmpty())text("%+d ms".format(audio.last()),.96f,.06f,cyan)
         if(active)postInvalidateOnAnimation()

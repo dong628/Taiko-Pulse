@@ -48,13 +48,16 @@ class StageAudio(path:String){
         if(!released)audio.post{try{block()}catch(e:RuntimeException){fail()}}
     }
     private var playingId=0
+    private var startStamp=0L
     private val tick=object:Runnable {
         override fun run(){
             val id=playingId
+            val before=SystemClock.uptimeMillis()
             val ms=try{player.currentPosition}catch(e:IllegalStateException){fail();return}
             val now=SystemClock.uptimeMillis()
-            main.post{if(!released && generation==id)sample(now,ms)}
-            audio.postDelayed(this,50)
+            val stamp=before+(now-before)/2
+            main.post{if(!released && generation==id)sample(stamp,ms)}
+            audio.postDelayed(this,if(now-startStamp<500)8L else 40L)
         }
     }
     private var appliedRate=1.0
@@ -79,12 +82,13 @@ class StageAudio(path:String){
                 player.playbackParams=PlaybackParams().setSpeed(rate.toFloat()).setPitch(1f)
                 appliedRate=rate
             }
+            startStamp=SystemClock.uptimeMillis()
             player.start()
             if(fadeIn){
                 fadeStart=SystemClock.uptimeMillis()
                 audio.post(fade)
             }
-            audio.postDelayed(tick,50)
+            audio.post(tick)
         }
     }
     fun pause(){

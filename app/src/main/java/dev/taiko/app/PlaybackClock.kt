@@ -5,21 +5,37 @@ class PlaybackClock {
     private var anchor=0L
     private var position=0.0
     private var slope=1.0
-    private var started=0L
+    var locked=false
+        private set
+    private var requested=0L
+    private var lastMedia=0.0
 
-    fun reset(now:Long,ms:Double){
-        started=now;anchor=now;position=ms;slope=1.0
+    // start() only queues work on the music looper. Do not let that queue or
+    // decoder warm-up advance the chart before the first advancing sample.
+    fun prime(now:Long,origin:Double){
+        requested=now;anchor=now;position=origin;lastMedia=origin
+        slope=0.0;locked=false
     }
     fun at(now:Long)=position+(now-anchor)*slope
-    fun sync(now:Long,measured:Double){
-        if(now<=anchor || now-started<250)return
-        val predicted=at(now)
-        // Slew small decoder delays over the next few frames instead of snapping on startup.
-        val error=measured-predicted
-        anchor=now;position=predicted
-        // Ignore timestamp quantization and spread persistent drift over several beats.
-        val correction=if(kotlin.math.abs(error)<.75)0.0 else (error/180.0).coerceIn(-.04,.04)
-        slope=1.0+correction
+    fun sync(stamp:Long,measured:Double,now:Long){
+        if(stamp<requested || now<anchor || now<stamp || measured<=lastMedia)return
+        // Reject stale positions after seeking. All values here are real ms.
+        if(!locked){
+            if(measured-position<1.0)return
+            val age=stamp-requested
+            if(age<500 && measured-position>age+50)return
+            // Some codecs expose an initial packet timestamp before output starts.
+            // Don't lock to a non-zero position already present at the start call.
+            if(age<4){lastMedia=measured;return}
+            locked=true
+            anchor=now;position=measured+(now-stamp);slope=1.0
+        }else{
+            val predicted=at(now)
+            val error=measured+(now-stamp)-predicted
+            anchor=now;position=predicted
+            slope=1.0+if(kotlin.math.abs(error)<.75)0.0 else (error/140.0).coerceIn(-.04,.04)
+        }
+        lastMedia=measured
     }
 }
 
@@ -52,9 +68,13 @@ class PauseTaps {
     }
 }
 
-// The calibration track places each click halfway through its beat.
+// Visual transitions start at the transient, not at the start of its PCM block.
+fun clickBeat(time:Int,period:Int)=Math.floorDiv(time-period/2,period)
+fun clickTime(beat:Int,period:Int)=beat*period+period/2
+fun calibratedJudge(median:Int,offset:Int)=(median-offset).coerceIn(-500,500)
+
 fun fourthBeatDelta(time:Int,period:Int,previous:Int,elapsed:Long):Int?{
     val beat=time/period
     if(time<0 || beat%4!=3 || (beat==previous && elapsed<period*4))return null
-    return (time%period-period/2).takeIf{kotlin.math.abs(it)<=260}
+    return (time-clickTime(beat,period)).takeIf{kotlin.math.abs(it)<=260}
 }
