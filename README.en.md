@@ -38,14 +38,52 @@ Double-tap Pause within 450 ms for **Exit**, **Restart** or **Resume**. Switchin
 
 ## Add charts
 
-Use **Import songs** in Settings to select a `.tja` file and its audio together, or choose a ZIP containing a single chart and its audio. Check that the relative path in `WAVE` matches the audio filename. For larger libraries, launch the app once, then copy an extracted folder over ADB.
+**Copy song folders from your computer over USB.** You can transfer one song, a pack or an entire library at once. USB debugging is unnecessary.
 
-```bash
-adb shell mkdir -p /sdcard/Android/data/dev.taiko.app/files/Songs
-adb push "/path/to/MyPack" /sdcard/Android/data/dev.taiko.app/files/Songs/
+1. Launch Taiko Pulse once on your phone or tablet. Wait for the first scan to create the `Songs` folder, then exit the game.
+2. Connect your device with a USB data cable, unlock it and select **File transfer** in the USB notification. In your computer’s file manager, open the device’s **Internal storage** and navigate to the following folder.
+
+   ```text
+   Android/data/dev.taiko.app/files/Songs/
+   ```
+
+3. Extract the pack on your computer. Copy the song or category folders into the folder above. If your pack already has a top-level `Songs` folder, copy **its contents**. The scanner skips ZIP archives.
+4. Fully close and reopen the game after the transfer. Wait for the title screen scan to finish, then search for the song in **Normal** mode.
+
+### Supported folder layouts
+
+You can mix all three layouts. Loose files work for a few songs. One folder per song keeps larger libraries organized. Existing packs can keep their nested categories.
+
+```text
+Songs/
+├── Blue.tja
+├── Blue.ogg
+├── Sunrise/
+│   ├── Sunrise.tja
+│   └── music.ogg
+└── MyPack/
+    └── Pop/
+        ├── box.def
+        ├── Rain/
+        │   ├── Rain.tja
+        │   └── audio/
+        │       └── rain.ogg
+        └── Sky/
+            ├── Sky.tja
+            └── Sky.mp3
 ```
 
-Restart the app to update the library. Taiko Pulse reads `box.def`, `dan.def`, `order.def` and the TJA `GENRE` field. Preserve folder structure so course references still resolve. Only the original level ships with the repository. Use charts and audio you have permission to use.
+| Layout | Chart file | Audio path in the chart |
+| --- | --- | --- |
+| Loose files in `Songs` | `Blue.tja` | `WAVE:Blue.ogg` |
+| One folder per song | `Sunrise/Sunrise.tja` | `WAVE:music.ogg` |
+| Nested pack and category | `MyPack/Pop/Rain/Rain.tja` | `WAVE:audio/rain.ogg` |
+
+- **Missing a song?** Check `WAVE` first. Paths are relative to the folder containing the `.tja`. Audio can live in that folder or a subfolder. Paths such as `../` cannot reach a parent folder. Chart and audio names can differ. Match the audio filename and extension in `WAVE`.
+- **Category and Dan files** are optional. Keep any existing `box.def`, `order.def`, `dan.def` and `dan.json` files in their original folders. For custom charts, use `GENRE` to specify a category.
+- **If your computer hides `Android/data`**, use **Settings → Import songs** for one song at a time. Select one `.tja` and its audio together from the same folder, or pick a ZIP containing that single pair. For this method, use only the audio filename in `WAVE`.
+
+Only import charts and audio you have permission to use.
 
 **Keep a backup.** Uninstalling can remove your songs, records and calibration. An APK signed with a different key cannot update an existing installation in place.
 

@@ -40,14 +40,52 @@
 
 ## 导入曲库
 
-在设置中选择「导入歌曲」，同时选中一个 `.tja` 和对应音频，或选择只含一张 TJA 的 ZIP 包。检查谱面中 `WAVE` 指向的相对路径及文件名。批量导入时，先启动一次游戏，再用 ADB 复制已解压的目录。
+**推荐用电脑直接复制文件夹。** 单曲、分类曲包和整套曲库都可以一次拷入，无需开启 USB 调试。
 
-```bash
-adb shell mkdir -p /sdcard/Android/data/dev.taiko.app/files/Songs
-adb push "/path/to/MyPack" /sdcard/Android/data/dev.taiko.app/files/Songs/
+1. 在手机或平板上启动一次 Taiko Pulse，等曲库索引完成后退出游戏。首次扫描会创建 `Songs` 文件夹。
+2. 用 USB 数据线连接电脑，解锁设备，在 USB 通知里选择「文件传输」。在电脑的文件管理器中打开设备的**内部存储**，进入下面的目录。
+
+   ```text
+   Android/data/dev.taiko.app/files/Songs/
+   ```
+
+3. 在电脑上解压曲包，将整个曲目文件夹或分类文件夹复制到上面的目录。如果解压后已有一层 `Songs`，直接复制它**里面的内容**。游戏不会扫描放在这里的 ZIP 压缩包。
+4. 复制完成后，彻底关闭并重新启动游戏。等标题页索引完成，进入「通常模式」搜索曲名。
+
+### 支持的目录结构
+
+下面三种放法可以混用。少量歌曲可以平铺，整理曲库时推荐一曲一文件夹，已有分类的曲包可以保留多层子目录。
+
+```text
+Songs/
+├── Blue.tja
+├── Blue.ogg
+├── Sunrise/
+│   ├── Sunrise.tja
+│   └── music.ogg
+└── MyPack/
+    └── Pop/
+        ├── box.def
+        ├── Rain/
+        │   ├── Rain.tja
+        │   └── audio/
+        │       └── rain.ogg
+        └── Sky/
+            ├── Sky.tja
+            └── Sky.mp3
 ```
 
-重新启动游戏以更新索引。游戏读取 `box.def`、`dan.def`、`order.def` 和 TJA 的 `GENRE`。保留曲包的原始目录结构，尤其是段位文件引用其他谱面时。仓库只附带原创关卡，请使用有权使用的曲包。
+| 放法 | 谱面文件 | 谱面里的音频路径 |
+| --- | --- | --- |
+| 直接放在 `Songs` 下 | `Blue.tja` | `WAVE:Blue.ogg` |
+| 一曲一文件夹 | `Sunrise/Sunrise.tja` | `WAVE:music.ogg` |
+| 曲包内按分类分层 | `MyPack/Pop/Rain/Rain.tja` | `WAVE:audio/rain.ogg` |
+
+- **找不到歌曲时**，先检查 `WAVE`。它从当前 `.tja` 所在的文件夹开始查找，音频可以在同目录或子目录中，不能用 `../` 引用上层文件。谱面和音频可以不同名，文件名和扩展名要与 `WAVE` 一致。
+- **分类和段位文件**都是可选的。已有曲包请保留 `box.def`、`order.def`、`dan.def`、`dan.json` 和原有目录结构。自制谱可用 `GENRE` 标注分类。
+- **电脑看不到 `Android/data` 时**，可以用「设置 → 导入歌曲」一次导入一首。一起选中一个 `.tja` 和同目录的音频，或选择仅含这一首歌的 ZIP。此方式请在 `WAVE` 中直接填写音频文件名。
+
+请只导入有权使用的谱面和音频。
 
 **备份提示**　卸载应用可能清除曲库、成绩和校准数据。使用不同签名构建的 APK 无法直接覆盖安装，请先保留曲包原件。
 
